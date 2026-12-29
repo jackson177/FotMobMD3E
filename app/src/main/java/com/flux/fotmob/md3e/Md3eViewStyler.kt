@@ -7,7 +7,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -20,8 +19,9 @@ import android.widget.TextView
 import de.robv.android.xposed.XposedHelpers
 
 /**
- * Applies Material 3 Expressive (MD3E) shapes, pills, dynamic Flux wallpaper colors,
- * icon container styling, and press-scale animations to FotMob's native Android Views.
+ * Applies clean Material 3 Expressive (MD3E) styling to FotMob's native Views
+ * without mutating shared card backgrounds into mismatched checkerboard shades.
+ * Segmented match cards are handled cleanly at the resource level in [ResHook].
  */
 object Md3eViewStyler {
 
@@ -66,11 +66,11 @@ object Md3eViewStyler {
                 trySetFloat(view, "setMaxCardElevation", 0f)
                 trySetInt(view, "setCardBackgroundColor", p.surfaceContainer)
                 trySetInt(view, "setStrokeColor", p.outlineVariant)
-                trySetInt(view, "setStrokeWidth", dp(0.75f).toInt().coerceAtLeast(1))
+                trySetInt(view, "setStrokeWidth", 0)
                 attachPressScale(view)
             }
 
-            // 2. Toolbars / AppBars -> clean dynamic surface with no harsh shadow
+            // 2. Toolbars / AppBars -> unified dynamic surface (no harsh contrast seam)
             cls.contains("AppBarLayout") || cls.endsWith(".Toolbar") || cls.endsWith(".MaterialToolbar") -> {
                 view.setBackgroundColor(p.surface)
                 view.elevation = 0f
@@ -78,7 +78,12 @@ object Md3eViewStyler {
                 trySetInt(view, "setSubtitleTextColor", p.onSurfaceVariant)
             }
 
-            // 3. MaterialButton -> full pill shape, Flux dynamic colors, spring press animation
+            // 3. SwipeRefreshLayout / RecyclerView -> clean darkest surface behind segmented cards
+            cls.contains("RecyclerView") || cls.contains("SwipeRefreshLayout") -> {
+                view.setBackgroundColor(p.background)
+            }
+
+            // 4. MaterialButton -> full pill shape, Flux dynamic colors, spring press animation
             cls.contains("MaterialButton") -> {
                 trySetInt(view, "setCornerRadius", dp(28f).toInt())
                 trySetColorStateList(view, "setRippleColor", ColorStateList.valueOf(p.ripple))
@@ -86,14 +91,14 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 4. FloatingActionButton -> MD3E rounded squircle container in primaryContainer
+            // 5. FloatingActionButton -> MD3E rounded squircle container in primaryContainer
             cls.contains("FloatingActionButton") -> {
                 view.backgroundTintList = ColorStateList.valueOf(p.primaryContainer)
                 trySetColorStateList(view, "setImageTintList", ColorStateList.valueOf(p.onPrimaryContainer))
                 attachPressScale(view, 0.94f)
             }
 
-            // 5. Chips -> pill shape, dynamic secondaryContainer / surfaceContainerHigh
+            // 6. Chips -> pill shape, dynamic secondaryContainer / surfaceContainerHigh
             cls.endsWith(".Chip") -> {
                 trySetFloat(view, "setChipCornerRadius", dp(999f))
                 val states = arrayOf(
@@ -114,9 +119,10 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 6. TabLayout -> dynamic surface + pill tab indicator in primary
+            // 7. TabLayout -> clean surface matching toolbar + dynamic primary pill indicator
             cls.endsWith(".TabLayout") -> {
                 view.setBackgroundColor(p.surface)
+                view.elevation = 0f
                 trySetInt(view, "setSelectedTabIndicatorColor", p.primary)
                 trySetInt(view, "setSelectedTabIndicatorHeight", dp(3f).toInt())
                 try {
@@ -126,7 +132,7 @@ object Md3eViewStyler {
                 }
             }
 
-            // 7. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
+            // 8. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
             cls.contains("SwitchMaterial") || cls.contains("SwitchCompat") -> {
                 if (view is CompoundButton) {
                     val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
@@ -143,7 +149,7 @@ object Md3eViewStyler {
                 }
             }
 
-            // 8. BottomSheet containers (CoordinatorLayout design_bottom_sheet)
+            // 9. BottomSheet containers (CoordinatorLayout design_bottom_sheet)
             view.id != View.NO_ID && isResourceName(view, "design_bottom_sheet") -> {
                 val bg = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
@@ -154,20 +160,16 @@ object Md3eViewStyler {
                 view.background = bg
             }
 
-            // 9. Icon buttons -> circular ripple container feedback
+            // 10. Icon buttons -> circular ripple container feedback
             view is ImageButton -> {
                 attachPressScale(view, 0.92f)
             }
         }
 
-        // 10. Remap generic FotMob dark/light/green background drawables dynamically
-        // (never touches ImageView content bitmaps, team crests, photos, or cards)
-        val bg = view.background
-        if (bg != null) {
-            remapDrawable(bg, p)
-        }
+        // 11. ONLY remap FotMob brand-green accents inside backgrounds/ripples (never neutral card shades!)
+        view.background?.let { remapAccentOnly(it, p) }
 
-        // 11. Accent-tint green TextViews (e.g., live indicators / active labels) safely
+        // 12. Accent-tint green TextViews (live scores, active indicators) to dynamic primary
         if (view is TextView && !cls.contains("Chip") && !cls.contains("MaterialButton")) {
             val current = view.currentTextColor
             FluxPalette.remapAccent(current, p)?.let { mapped ->
@@ -178,43 +180,39 @@ object Md3eViewStyler {
             }
         }
 
-        // 12. Never recolor regular ImageView photos/crests; only recolor solid-tinted vector UI icons if accent green
+        // 13. Recolor ONLY solid-tinted brand-green vector icons (never team crests/photos)
         if (view is ImageView && view.imageTintList != null) {
             val tint = view.imageTintList!!.defaultColor
             FluxPalette.remapAccent(tint, p)?.let { mapped ->
                 view.imageTintList = ColorStateList.valueOf(mapped)
             }
         }
+
+        // 14. Fix flat root containers (Activity decor / main content) to deepest Flux surface
+        if (isResourceName(view, "content") || isResourceName(view, "container") || isResourceName(view, "main")) {
+            if (view.background is ColorDrawable) {
+                view.setBackgroundColor(p.background)
+            }
+        }
     }
 
-    private fun remapDrawable(drawable: android.graphics.drawable.Drawable, p: FluxPalette) {
+    private fun remapAccentOnly(drawable: android.graphics.drawable.Drawable, p: FluxPalette) {
         when (drawable) {
             is ColorDrawable -> {
-                FluxPalette.remapBackground(drawable.color, p)?.let { mapped ->
-                    drawable.color = mapped
-                }
+                FluxPalette.remapAccent(drawable.color, p)?.let { drawable.color = it }
             }
             is GradientDrawable -> {
                 drawable.color?.defaultColor?.let { c ->
-                    FluxPalette.remapBackground(c, p)?.let { mapped ->
-                        drawable.setColor(mapped)
-                    }
+                    FluxPalette.remapAccent(c, p)?.let { drawable.setColor(it) }
                 }
             }
             is LayerDrawable -> {
                 for (i in 0 until drawable.numberOfLayers) {
-                    remapDrawable(drawable.getDrawable(i), p)
+                    remapAccentOnly(drawable.getDrawable(i), p)
                 }
             }
             is RippleDrawable -> {
                 drawable.setColor(ColorStateList.valueOf(p.ripple))
-                for (i in 0 until drawable.numberOfLayers) {
-                    remapDrawable(drawable.getDrawable(i), p)
-                }
-            }
-            is StateListDrawable -> {
-                // Only mutate current visible state to avoid unintended side effects
-                drawable.current?.let { if (it !== drawable) remapDrawable(it, p) }
             }
         }
     }
@@ -247,7 +245,8 @@ object Md3eViewStyler {
     private fun isResourceName(view: View, target: String): Boolean {
         if (view.id == View.NO_ID) return false
         return try {
-            view.resources.getResourceEntryName(view.id).contains(target, ignoreCase = true)
+            view.resources.getResourceEntryName(view.id).equals(target, ignoreCase = true) ||
+                view.resources.getResourceEntryName(view.id).contains(target, ignoreCase = true)
         } catch (_: Throwable) {
             false
         }
