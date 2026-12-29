@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -22,24 +21,32 @@ import android.widget.ImageView
 import android.widget.TextView
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
  * Restyles FotMob's Material `BottomNavigationView` and `NavigationRailView`
- * to follow Google MD3E guidelines and jackson177/FluxWeather's `Dock`:
- *  - Dynamic `surfaceContainerLow` background + edge-to-edge nav bar insets
+ * to match jackson177's Flux Notes / Flux Weather dock:
+ *  - Clean 4-tab layout: Matches | News | Leagues | More (Menu)
+ *  - Moves "Following" (`navigation_favorites`) out of the bottom bar and exposes
+ *    [openFavorites] so the injected "Following" card inside the More screen opens it natively.
  *  - Animated sliding & morphing pill (`64dp + 16dp * |sin(progress * PI)|`, height `32dp`)
- *    in `secondaryContainer`
- *  - Keeps FotMob's Matches/News/Leagues/Following icons (filled when selected, unfilled when not)
- *  - Replaces the "More" tab icon with Flux Weather's `flux_menu` / `flux_menu_selected`
- *  - 1.06x icon scale pop animation (150ms) and bold `onSurface` active label
+ *    in `secondaryContainer`.
+ *  - Keeps FotMob's Matches/News/Leagues icons (filled when selected, unfilled when not).
+ *  - Uses Flux Weather's `flux_menu` / `flux_menu_selected` for the More/Menu tab.
  */
 object NavBarStyler {
 
     private const val TAG_KEY = 0x7F7E0001
     private const val TAG_PILL_HOST = "flux_md3e_nav_pill"
     private val EMPHASIZED_DECEL = PathInterpolator(0.2f, 0f, 0f, 1f)
+
+    @Volatile
+    private var lastBottomNavRef: WeakReference<View>? = null
+
+    @Volatile
+    private var favoritesItemId: Int = 0
 
     fun isBottomNav(view: View): Boolean {
         val name = view.javaClass.name
@@ -53,7 +60,45 @@ object NavBarStyler {
             name.endsWith(".NavigationRailView")
     }
 
+    /**
+     * Navigates directly to FotMob's native Following tab even though it is
+     * hidden from the 4-tab bottom navigation bar.
+     */
+    fun openFavorites(): Boolean {
+        val nav = lastBottomNavRef?.get() ?: return false
+        val favId = favoritesItemId.takeIf { it != 0 }
+            ?: nav.context.resources.getIdentifier("navigation_favorites", "id", nav.context.packageName)
+        if (favId == 0) return false
+        return try {
+            val menu = XposedHelpers.callMethod(nav, "getMenu") as? Menu ?: return false
+            val item = menu.findItem(favId) ?: return false
+            // Try invoking the BottomNavigationView's internal OnItemSelectedListener directly
+            val listener = try {
+                XposedHelpers.getObjectField(nav, "selectedListener")
+            } catch (_: Throwable) {
+                null
+            }
+            if (listener != null) {
+                val m = listener.javaClass.getMethod("onNavigationItemSelected", MenuItem::class.java)
+                m.invoke(listener, item)
+                true
+            } else {
+                // Fallback: temporarily show, select, then hide again
+                item.isVisible = true
+                XposedHelpers.callMethod(nav, "setSelectedItemId", favId)
+                nav.post { item.isVisible = false }
+                true
+            }
+        } catch (t: Throwable) {
+            XposedBridge.log("FotMobMD3E: openFavorites failed: $t")
+            false
+        }
+    }
+
     fun style(nav: View, modulePath: String) {
+        if (isBottomNav(nav)) {
+            lastBottomNavRef = WeakReference(nav)
+        }
         if (nav.getTag(TAG_KEY) == TAG_PILL_HOST) return
         nav.setTag(TAG_KEY, TAG_PILL_HOST)
 
@@ -70,7 +115,7 @@ object NavBarStyler {
             nav.clipToPadding = false
         }
 
-        // 2. Icon & label ColorStateLists (filled icon tinted onSecondaryContainer, inactive onSurfaceVariant)
+        // 2. Icon & label ColorStateLists
         val checkedState = intArrayOf(android.R.attr.state_checked)
         val selectedState = intArrayOf(android.R.attr.state_selected)
         val defaultState = intArrayOf()
@@ -90,11 +135,10 @@ object NavBarStyler {
         tryInvoke(nav, "setItemTextColor", arrayOf(ColorStateList::class.java), arrayOf(textTint))
         tryInvoke(nav, "setItemRippleColor", arrayOf(ColorStateList::class.java), arrayOf(rippleTint))
         tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(false))
-        tryInvoke(nav, "setLabelVisibilityMode", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(1 /* LABEL_VISIBILITY_LABELED */))
+        tryInvoke(nav, "setLabelVisibilityMode", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(1 /* LABELED */))
         tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(24f).toInt()))
 
         if (isBottomNav(nav)) {
-            // Generous MD3E bottom nav padding + clean edge-to-edge nav bar inset
             nav.minimumHeight = dp(80f).toInt()
             nav.setOnApplyWindowInsetsListener { v, insets ->
                 val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
@@ -109,14 +153,13 @@ object NavBarStyler {
             nav.requestApplyInsets()
         }
 
-        // 3. Ensure "More" tab uses Flux Weather menu icon selector
-        replaceMoreMenuIcon(nav, modulePath)
+        // 3. Configure menu: hide Following tab (moved into More menu) + replace More icon with Flux Weather menu
+        configureMenu(nav, modulePath)
 
         // 4. Attach Flux Weather sliding & morphing pill overlay for BottomNavigationView
         if (isBottomNav(nav) && nav is ViewGroup) {
             attachSlidingPill(nav, p, dp(32f), dp(64f), dp(16f))
         } else if (isNavRail(nav)) {
-            // Enable standard MD3E pill indicator on NavigationRailView with Flux palette
             tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(true))
             tryInvoke(nav, "setItemActiveIndicatorColor", arrayOf(ColorStateList::class.java), arrayOf(ColorStateList.valueOf(p.secondaryContainer)))
             tryInvoke(nav, "setItemActiveIndicatorWidth", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(56f).toInt()))
@@ -129,22 +172,33 @@ object NavBarStyler {
         }
     }
 
-    private fun replaceMoreMenuIcon(nav: View, modulePath: String) {
+    private fun configureMenu(nav: View, modulePath: String) {
         try {
             val menu = XposedHelpers.callMethod(nav, "getMenu") as? Menu ?: return
+            val res = nav.context.resources
+            val pkg = nav.context.packageName
+
             val modRes = XModuleResources.createInstance(modulePath, null)
-            val selector = modRes.getDrawable(R.drawable.flux_menu_tab, null) ?: return
-            val moreResId = nav.context.resources.getIdentifier("navigation_more", "id", nav.context.packageName)
+            val selector = modRes.getDrawable(R.drawable.flux_menu_tab, null)
+            val moreResId = res.getIdentifier("navigation_more", "id", pkg)
+            val favResId = res.getIdentifier("navigation_favorites", "id", pkg)
+            favoritesItemId = favResId
 
             for (i in 0 until menu.size()) {
                 val item: MenuItem = menu.getItem(i)
                 val title = item.title?.toString()?.lowercase() ?: ""
-                if ((moreResId != 0 && item.itemId == moreResId) || title == "more" || i == menu.size() - 1) {
-                    item.icon = selector.constantState?.newDrawable(nav.context.resources) ?: selector
+                // Move Following into the More menu by hiding it from the bottom bar
+                if ((favResId != 0 && item.itemId == favResId) || title == "following" || title == "favorites") {
+                    item.isVisible = false
+                    continue
+                }
+                // Replace More tab icon with Flux Weather menu icon selector
+                if (selector != null && ((moreResId != 0 && item.itemId == moreResId) || title == "more")) {
+                    item.icon = selector.constantState?.newDrawable(res) ?: selector
                 }
             }
         } catch (t: Throwable) {
-            XposedBridge.log("FotMobMD3E: replaceMoreMenuIcon skipped: $t")
+            XposedBridge.log("FotMobMD3E: configureMenu skipped: $t")
         }
     }
 
@@ -158,11 +212,27 @@ object NavBarStyler {
             isRtl = nav.layoutDirection == View.LAYOUT_DIRECTION_RTL,
         )
 
-        val initialCount = menuView.childCount.coerceAtLeast(1)
-        val initialIdx = findSelectedIndex(menuView)
-        pillDrawable.snapTo(initialIdx, initialCount)
+        fun visibleChildren(): List<View> {
+            val out = mutableListOf<View>()
+            for (i in 0 until menuView.childCount) {
+                val c = menuView.getChildAt(i)
+                if (c != null && c.visibility == View.VISIBLE) out.add(c)
+            }
+            return out
+        }
 
-        // Wrap behind the menuView by replacing menuView's background with a layered drawable or directly our pill
+        fun visibleSelectedIndex(visible: List<View>): Int {
+            for (i in visible.indices) {
+                val c = visible[i]
+                if (c.isSelected || c.isActivated || isItemChecked(c)) return i
+            }
+            return 0
+        }
+
+        val initialVisible = visibleChildren()
+        val initialIdx = visibleSelectedIndex(initialVisible)
+        pillDrawable.snapTo(initialIdx, initialVisible.size.coerceAtLeast(1))
+
         menuView.background = pillDrawable
         menuView.clipChildren = false
         menuView.clipToPadding = false
@@ -170,20 +240,20 @@ object NavBarStyler {
         var lastSelected = initialIdx
 
         val syncSelection = { animate: Boolean ->
-            val count = menuView.childCount.coerceAtLeast(1)
-            val idx = findSelectedIndex(menuView)
+            val visible = visibleChildren()
+            val count = visible.size.coerceAtLeast(1)
+            val idx = visibleSelectedIndex(visible)
             pillDrawable.isRtl = nav.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            // Align pill vertically with the icon center of the active tab
-            findFirstIconCenterY(menuView)?.let { cy ->
+            findFirstIconCenterY(menuView, visible)?.let { cy ->
                 pillDrawable.centerY = cy
             }
             if (idx != lastSelected || !animate) {
                 if (animate) {
                     pillDrawable.animateTo(lastSelected, idx, count)
-                    animateItemIcons(menuView, idx)
+                    animateItemIcons(visible, idx)
                 } else {
                     pillDrawable.snapTo(idx, count)
-                    animateItemIcons(menuView, idx, instant = true)
+                    animateItemIcons(visible, idx, instant = true)
                 }
                 lastSelected = idx
                 styleNavItems(nav, p)
@@ -194,9 +264,9 @@ object NavBarStyler {
             syncSelection(false)
         }
 
-        // Listen for selection changes on the tab items without clobbering FotMob's listener
         menuView.viewTreeObserver.addOnGlobalLayoutListener {
-            val idx = findSelectedIndex(menuView)
+            val visible = visibleChildren()
+            val idx = visibleSelectedIndex(visible)
             if (idx != lastSelected) {
                 syncSelection(true)
             }
@@ -205,11 +275,21 @@ object NavBarStyler {
 
     private fun styleNavItems(nav: View, p: FluxPalette) {
         val menuView = findMenuView(nav) ?: return
-        val selected = findSelectedIndex(menuView)
+        val visible = mutableListOf<View>()
         for (i in 0 until menuView.childCount) {
-            val itemView = menuView.getChildAt(i)
-            val isActive = i == selected
-            applyLabelStyle(itemView, isActive, p)
+            val c = menuView.getChildAt(i)
+            if (c != null && c.visibility == View.VISIBLE) visible.add(c)
+        }
+        var selected = 0
+        for (i in visible.indices) {
+            val c = visible[i]
+            if (c.isSelected || c.isActivated || isItemChecked(c)) {
+                selected = i
+                break
+            }
+        }
+        for (i in visible.indices) {
+            applyLabelStyle(visible[i], i == selected, p)
         }
     }
 
@@ -230,9 +310,9 @@ object NavBarStyler {
         }
     }
 
-    private fun animateItemIcons(menuView: ViewGroup, activeIdx: Int, instant: Boolean = false) {
-        for (i in 0 until menuView.childCount) {
-            val icon = findIconView(menuView.getChildAt(i)) ?: continue
+    private fun animateItemIcons(visible: List<View>, activeIdx: Int, instant: Boolean = false) {
+        for (i in visible.indices) {
+            val icon = findIconView(visible[i]) ?: continue
             val targetScale = if (i == activeIdx) 1.06f else 1.0f
             if (instant) {
                 icon.scaleX = targetScale
@@ -259,14 +339,6 @@ object NavBarStyler {
         return null
     }
 
-    private fun findSelectedIndex(menuView: ViewGroup): Int {
-        for (i in 0 until menuView.childCount) {
-            val c = menuView.getChildAt(i)
-            if (c.isSelected || c.isActivated || isItemChecked(c)) return i
-        }
-        return 0
-    }
-
     private fun isItemChecked(view: View): Boolean {
         return try {
             val data = XposedHelpers.callMethod(view, "getItemData") ?: return false
@@ -287,9 +359,8 @@ object NavBarStyler {
         return null
     }
 
-    private fun findFirstIconCenterY(menuView: ViewGroup): Float? {
-        if (menuView.childCount == 0) return null
-        val first = menuView.getChildAt(0)
+    private fun findFirstIconCenterY(menuView: ViewGroup, visible: List<View>): Float? {
+        val first = visible.firstOrNull() ?: return null
         val icon = findIconView(first) ?: return null
         var y = icon.top + icon.height / 2f
         var parent: View? = icon.parent as? View
@@ -305,14 +376,9 @@ object NavBarStyler {
             val m = target.javaClass.getMethod(name, *paramTypes)
             m.invoke(target, *args)
         } catch (_: Throwable) {
-            // Method may differ across Material library versions; ignore safely.
         }
     }
 
-    /**
-     * Drawable implementing FluxWeather's sliding & morphing pill indicator:
-     * `pillWidth(pos) = 64dp + 16dp * abs(sin(progress * PI))`.
-     */
     private class FluxSlidingPillDrawable(
         color: Int,
         private val pillHeight: Float,
@@ -327,7 +393,7 @@ object NavBarStyler {
         }
         private val rect = RectF()
         private var currentPos = 0f
-        private var tabCount = 5
+        private var tabCount = 4
         private var animProgress = 0f
         private var animator: ValueAnimator? = null
         var centerY: Float? = null
