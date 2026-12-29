@@ -131,7 +131,7 @@ object NavBarStyler {
     private fun replaceMoreMenuIcon(nav: View, modulePath: String) {
         try {
             val menu = XposedHelpers.callMethod(nav, "getMenu") as? Menu ?: return
-            val modRes = XModuleResources.createInstance(modulePath, nav.context.resources)
+            val modRes = XModuleResources.createInstance(modulePath, null)
             val selector = modRes.getDrawable(R.drawable.flux_menu_tab, null) ?: return
             val moreResId = nav.context.resources.getIdentifier("navigation_more", "id", nav.context.packageName)
 
