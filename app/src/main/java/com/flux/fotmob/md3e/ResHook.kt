@@ -50,12 +50,12 @@ object ResHook {
             ColorDrawable(FluxPalette.resolve(res).surfaceContainerLow)
         }
 
-        // 3. Expressive MD3E segmented cards
-        // IMPORTANT: Use 0dp horizontal inset inside drawables so TV/bell icons never clip!
-        // Horizontal card inset (12dp) is applied on the RecyclerView in Md3eViewStyler.
+        // 3. Connected segmented cards (exact Flux Forecast "Day by day" style):
+        //    20dp outer corners, 4dp inner corners, crisp 2dp gap showing background!
+        //    0dp horizontal inset inside drawables so TV/bell icons never clip.
         val outerR = dp(20f)
         val innerR = dp(4f)
-        val gap = dp(1f).toInt().coerceAtLeast(1)
+        val gap = dp(2f).toInt().coerceAtLeast(1)
 
         // League / group header (top of card) — lifted tonal header
         safeReplaceDrawable(res, "livematches_league_header_background") {
