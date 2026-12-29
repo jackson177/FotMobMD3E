@@ -1,16 +1,28 @@
 package com.flux.fotmob.md3e
 
+import android.content.res.ColorStateList
 import android.content.res.XModuleResources
 import android.content.res.XResources
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import de.robv.android.xposed.XposedBridge
 
 /**
- * Resource-level overlay for FotMob (`com.mobilefootie.wc2010`):
- *  - Replaces only the "More" tab icon with Flux Weather's `flux_menu` / `flux_menu_selected`
- *    while preserving FotMob's Matches / News / Leagues / Following icons.
- *  - Applies expressive MD3E rounded corner dimens.
- *  - Overrides Material 3 dynamic surface / accent colors to match Flux dynamic palette.
+ * Resource-level MD3E overlay for FotMob (`com.mobilefootie.wc2010`):
+ *  - Replaces FotMob's segmented match-list card drawables (`card_top*`, `card_item*`,
+ *    `card_bottom*`, `card_league_single`, `livematches_league_header_background`) with
+ *    true Material 3 Expressive segmented containers:
+ *      - Consistent `surfaceContainer` fill for match rows (no checkerboard shades!)
+ *      - Slightly lifted `surfaceContainerHigh` for league headers & standalone cards
+ *      - 24dp outer corners, 6dp inner corners, clean vertical gap showing `surface`
+ *  - Replaces `tab_indicator` with a dynamic `primary` pill (kills FotMob green underline).
+ *  - Replaces ONLY the "More" tab icon with Flux Weather's `flux_menu` / `flux_menu_selected`.
+ *  - Applies Flux dynamic palette tokens to Material 3 resources.
  */
 object ResHook {
 
@@ -24,21 +36,150 @@ object ResHook {
             return
         }
 
-        // 1. Replace More tab icon with Flux Weather menu icons (filled when selected, outlined when not)
+        val dp = { v: Float ->
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, res.displayMetrics)
+        }
+
+        // 1. Replace More tab icon with Flux Weather menu icons (keep Matches/News/Leagues/Following intact)
         safeReplace(res, "drawable", "fotmob_ui_icon_android_more_tab", modRes.fwd(R.drawable.flux_menu_tab))
         safeReplace(res, "drawable", "fotmob_ui_icon_android_more_active", modRes.fwd(R.drawable.flux_menu_selected))
         safeReplace(res, "drawable", "fotmob_ui_icon_android_more_inactive", modRes.fwd(R.drawable.flux_menu))
 
-        // 2. Replace divider on bottom nav with transparent so the floating Flux pill dock feels clean
-        safeReplace(res, "drawable", "bottom_navigation_background") {
-            val p = FluxPalette.resolve(res)
-            android.graphics.drawable.ColorDrawable(p.surfaceContainerLow)
+        // 2. Bottom navigation background -> clean Flux surfaceContainerLow (no divider hairline)
+        safeReplaceDrawable(res, "bottom_navigation_background") {
+            ColorDrawable(FluxPalette.resolve(res).surfaceContainerLow)
         }
 
-        // 3. Expressive MD3E corner radii overrides where named dimens exist
-        val dp = { v: Float ->
-            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, res.displayMetrics)
+        // 3. Expressive MD3E segmented cards (consistent colors, 24dp outer corners, 6dp inner corners)
+        val outerR = dp(24f)
+        val innerR = dp(6f)
+        val sidePad = dp(12f).toInt()
+        val gap = dp(2f).toInt().coerceAtLeast(1)
+
+        // League / group header (top of card) — lifted tonal header
+        safeReplaceDrawable(res, "livematches_league_header_background") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainerHigh,
+                ripple = p.ripple,
+                radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
+                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap,
+            )
         }
+
+        // Standalone collapsed league header (all corners rounded)
+        safeReplaceDrawable(res, "card_league_single") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainerHigh,
+                ripple = p.ripple,
+                radii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR),
+                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap * 2,
+            )
+        }
+
+        // Card top (non-clickable & clickable)
+        safeReplaceDrawable(res, "card_top") {
+            val p = FluxPalette.resolve(res)
+            InsetDrawable(
+                roundedShape(p.surfaceContainer, floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR)),
+                sidePad, gap * 2, sidePad, gap,
+            )
+        }
+        safeReplaceDrawable(res, "card_top_clickable") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainer,
+                ripple = p.ripple,
+                radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
+                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap,
+            )
+        }
+        safeReplaceDrawable(res, "card_top_selected") {
+            val p = FluxPalette.resolve(res)
+            InsetDrawable(
+                roundedShape(p.secondaryContainer, floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR)),
+                sidePad, gap * 2, sidePad, gap,
+            )
+        }
+
+        // Card middle item (non-clickable & clickable) — SAME surfaceContainer as top/bottom!
+        safeReplaceDrawable(res, "card_item") {
+            val p = FluxPalette.resolve(res)
+            InsetDrawable(
+                roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
+                sidePad, gap, sidePad, gap,
+            )
+        }
+        safeReplaceDrawable(res, "card_item_clickable") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainer,
+                ripple = p.ripple,
+                radii = floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR),
+                insetL = sidePad, insetT = gap, insetR = sidePad, insetB = gap,
+            )
+        }
+
+        // Card bottom (non-clickable & clickable)
+        safeReplaceDrawable(res, "card_bottom") {
+            val p = FluxPalette.resolve(res)
+            InsetDrawable(
+                roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR)),
+                sidePad, gap, sidePad, gap * 2,
+            )
+        }
+        safeReplaceDrawable(res, "card_bottom_clickable") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainer,
+                ripple = p.ripple,
+                radii = floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR),
+                insetL = sidePad, insetT = gap, insetR = sidePad, insetB = gap * 2,
+            )
+        }
+
+        // Misc card & sheet drawables
+        safeReplaceDrawable(res, "row_card_top") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainer,
+                ripple = p.ripple,
+                radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
+                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap,
+            )
+        }
+        safeReplaceDrawable(res, "ripple_card_bottom_8dp") {
+            val p = FluxPalette.resolve(res)
+            md3CardRipple(
+                fill = p.surfaceContainer,
+                ripple = p.ripple,
+                radii = floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR),
+                insetL = sidePad, insetT = gap, insetR = sidePad, insetB = gap * 2,
+            )
+        }
+        safeReplaceDrawable(res, "bottomsheet_background") {
+            val p = FluxPalette.resolve(res)
+            val sheetR = dp(28f)
+            roundedShape(p.surfaceContainer, floatArrayOf(sheetR, sheetR, sheetR, sheetR, 0f, 0f, 0f, 0f))
+        }
+        safeReplaceDrawable(res, "card_background_no_shadow") {
+            val p = FluxPalette.resolve(res)
+            roundedShape(p.surfaceContainer, floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR))
+        }
+
+        // 4. Date strip tab indicator -> crisp MD3E pill in dynamic `primary` (replaces FotMob green!)
+        safeReplaceDrawable(res, "tab_indicator") {
+            val p = FluxPalette.resolve(res)
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(p.primary)
+                val r = dp(4f)
+                cornerRadii = floatArrayOf(r, r, r, r, r, r, r, r)
+            }
+        }
+
+        // 5. Expressive corner radius dimens
         val radiusTargets = mapOf(
             "card_corner_radius" to 24f,
             "mtrl_card_corner_radius" to 24f,
@@ -56,77 +197,73 @@ object ResHook {
             val id = res.getIdentifier(name, "dimen", PKG)
             if (id != 0) {
                 try {
-                    val px = dp(valueDp).toInt()
                     res.setReplacement(id, object : XResources.DimensionReplacement(valueDp, TypedValue.COMPLEX_UNIT_DIP) {})
-                    XposedBridge.log("FotMobMD3E: dimen/$name -> ${valueDp}dp (${px}px)")
                 } catch (_: Throwable) {
                 }
             }
         }
 
-        // 4. Color resource overrides for Material 3 & common FotMob theme colors
-        val palette = FluxPalette.resolve(res)
+        // 6. Material 3 color resource overrides
+        val p = FluxPalette.resolve(res)
         val colorMap = mapOf(
-            // Material 3 surface / container tokens
-            "m3_sys_color_dark_background" to palette.background,
-            "m3_sys_color_dark_surface" to palette.surface,
-            "m3_sys_color_dark_surface_container_low" to palette.surfaceContainerLow,
-            "m3_sys_color_dark_surface_container" to palette.surfaceContainer,
-            "m3_sys_color_dark_surface_container_high" to palette.surfaceContainerHigh,
-            "m3_sys_color_dark_surface_container_highest" to palette.surfaceContainerHighest,
-            "m3_sys_color_dark_primary" to palette.primary,
-            "m3_sys_color_dark_on_primary" to palette.onPrimary,
-            "m3_sys_color_dark_primary_container" to palette.primaryContainer,
-            "m3_sys_color_dark_on_primary_container" to palette.onPrimaryContainer,
-            "m3_sys_color_dark_secondary_container" to palette.secondaryContainer,
-            "m3_sys_color_dark_on_secondary_container" to palette.onSecondaryContainer,
-            "m3_sys_color_dark_on_surface" to palette.onSurface,
-            "m3_sys_color_dark_on_surface_variant" to palette.onSurfaceVariant,
-            "m3_sys_color_dark_outline" to palette.outline,
-            "m3_sys_color_dark_outline_variant" to palette.outlineVariant,
+            "m3_sys_color_dark_background" to p.background,
+            "m3_sys_color_dark_surface" to p.surface,
+            "m3_sys_color_dark_surface_container_low" to p.surfaceContainerLow,
+            "m3_sys_color_dark_surface_container" to p.surfaceContainer,
+            "m3_sys_color_dark_surface_container_high" to p.surfaceContainerHigh,
+            "m3_sys_color_dark_surface_container_highest" to p.surfaceContainerHighest,
+            "m3_sys_color_dark_primary" to p.primary,
+            "m3_sys_color_dark_on_primary" to p.onPrimary,
+            "m3_sys_color_dark_primary_container" to p.primaryContainer,
+            "m3_sys_color_dark_on_primary_container" to p.onPrimaryContainer,
+            "m3_sys_color_dark_secondary_container" to p.secondaryContainer,
+            "m3_sys_color_dark_on_secondary_container" to p.onSecondaryContainer,
+            "m3_sys_color_dark_on_surface" to p.onSurface,
+            "m3_sys_color_dark_on_surface_variant" to p.onSurfaceVariant,
+            "m3_sys_color_dark_outline" to p.outline,
+            "m3_sys_color_dark_outline_variant" to p.outlineVariant,
 
-            "m3_sys_color_light_background" to palette.background,
-            "m3_sys_color_light_surface" to palette.surface,
-            "m3_sys_color_light_surface_container_low" to palette.surfaceContainerLow,
-            "m3_sys_color_light_surface_container" to palette.surfaceContainer,
-            "m3_sys_color_light_surface_container_high" to palette.surfaceContainerHigh,
-            "m3_sys_color_light_surface_container_highest" to palette.surfaceContainerHighest,
-            "m3_sys_color_light_primary" to palette.primary,
-            "m3_sys_color_light_on_primary" to palette.onPrimary,
-            "m3_sys_color_light_primary_container" to palette.primaryContainer,
-            "m3_sys_color_light_on_primary_container" to palette.onPrimaryContainer,
-            "m3_sys_color_light_secondary_container" to palette.secondaryContainer,
-            "m3_sys_color_light_on_secondary_container" to palette.onSecondaryContainer,
-            "m3_sys_color_light_on_surface" to palette.onSurface,
-            "m3_sys_color_light_on_surface_variant" to palette.onSurfaceVariant,
-            "m3_sys_color_light_outline" to palette.outline,
-            "m3_sys_color_light_outline_variant" to palette.outlineVariant,
+            "m3_sys_color_light_background" to p.background,
+            "m3_sys_color_light_surface" to p.surface,
+            "m3_sys_color_light_surface_container_low" to p.surfaceContainerLow,
+            "m3_sys_color_light_surface_container" to p.surfaceContainer,
+            "m3_sys_color_light_surface_container_high" to p.surfaceContainerHigh,
+            "m3_sys_color_light_surface_container_highest" to p.surfaceContainerHighest,
+            "m3_sys_color_light_primary" to p.primary,
+            "m3_sys_color_light_on_primary" to p.onPrimary,
+            "m3_sys_color_light_primary_container" to p.primaryContainer,
+            "m3_sys_color_light_on_primary_container" to p.onPrimaryContainer,
+            "m3_sys_color_light_secondary_container" to p.secondaryContainer,
+            "m3_sys_color_light_on_secondary_container" to p.onSecondaryContainer,
+            "m3_sys_color_light_on_surface" to p.onSurface,
+            "m3_sys_color_light_on_surface_variant" to p.onSurfaceVariant,
+            "m3_sys_color_light_outline" to p.outline,
+            "m3_sys_color_light_outline_variant" to p.outlineVariant,
 
-            // Dynamic tokens
-            "m3_sys_color_dynamic_dark_background" to palette.background,
-            "m3_sys_color_dynamic_dark_surface" to palette.surface,
-            "m3_sys_color_dynamic_dark_surface_container_low" to palette.surfaceContainerLow,
-            "m3_sys_color_dynamic_dark_surface_container" to palette.surfaceContainer,
-            "m3_sys_color_dynamic_dark_surface_container_high" to palette.surfaceContainerHigh,
-            "m3_sys_color_dynamic_dark_surface_container_highest" to palette.surfaceContainerHighest,
-            "m3_sys_color_dynamic_dark_primary" to palette.primary,
-            "m3_sys_color_dynamic_dark_on_primary" to palette.onPrimary,
-            "m3_sys_color_dynamic_dark_primary_container" to palette.primaryContainer,
-            "m3_sys_color_dynamic_dark_on_primary_container" to palette.onPrimaryContainer,
-            "m3_sys_color_dynamic_dark_secondary_container" to palette.secondaryContainer,
-            "m3_sys_color_dynamic_dark_on_secondary_container" to palette.onSecondaryContainer,
-            "m3_sys_color_dynamic_light_background" to palette.background,
-            "m3_sys_color_dynamic_light_surface" to palette.surface,
-            "m3_sys_color_dynamic_light_surface_container_low" to palette.surfaceContainerLow,
-            "m3_sys_color_dynamic_light_surface_container" to palette.surfaceContainer,
-            "m3_sys_color_dynamic_light_surface_container_high" to palette.surfaceContainerHigh,
-            "m3_sys_color_dynamic_light_surface_container_highest" to palette.surfaceContainerHighest,
-            "m3_sys_color_dynamic_light_primary" to palette.primary,
-            "m3_sys_color_dynamic_light_on_primary" to palette.onPrimary,
-            "m3_sys_color_dynamic_light_primary_container" to palette.primaryContainer,
-            "m3_sys_color_dynamic_light_on_primary_container" to palette.onPrimaryContainer,
-            "m3_sys_color_dynamic_light_secondary_container" to palette.secondaryContainer,
-            "m3_sys_color_dynamic_light_on_secondary_container" to palette.onSecondaryContainer,
+            "m3_sys_color_dynamic_dark_background" to p.background,
+            "m3_sys_color_dynamic_dark_surface" to p.surface,
+            "m3_sys_color_dynamic_dark_surface_container_low" to p.surfaceContainerLow,
+            "m3_sys_color_dynamic_dark_surface_container" to p.surfaceContainer,
+            "m3_sys_color_dynamic_dark_surface_container_high" to p.surfaceContainerHigh,
+            "m3_sys_color_dynamic_dark_surface_container_highest" to p.surfaceContainerHighest,
+            "m3_sys_color_dynamic_dark_primary" to p.primary,
+            "m3_sys_color_dynamic_dark_on_primary" to p.onPrimary,
+            "m3_sys_color_dynamic_dark_primary_container" to p.primaryContainer,
+            "m3_sys_color_dynamic_dark_on_primary_container" to p.onPrimaryContainer,
+            "m3_sys_color_dynamic_dark_secondary_container" to p.secondaryContainer,
+            "m3_sys_color_dynamic_dark_on_secondary_container" to p.onSecondaryContainer,
+            "m3_sys_color_dynamic_light_background" to p.background,
+            "m3_sys_color_dynamic_light_surface" to p.surface,
+            "m3_sys_color_dynamic_light_surface_container_low" to p.surfaceContainerLow,
+            "m3_sys_color_dynamic_light_surface_container" to p.surfaceContainer,
+            "m3_sys_color_dynamic_light_surface_container_high" to p.surfaceContainerHigh,
+            "m3_sys_color_dynamic_light_surface_container_highest" to p.surfaceContainerHighest,
+            "m3_sys_color_dynamic_light_primary" to p.primary,
+            "m3_sys_color_dynamic_light_on_primary" to p.onPrimary,
+            "m3_sys_color_dynamic_light_primary_container" to p.primaryContainer,
+            "m3_sys_color_dynamic_light_on_primary_container" to p.onPrimaryContainer,
+            "m3_sys_color_dynamic_light_secondary_container" to p.secondaryContainer,
+            "m3_sys_color_dynamic_light_on_secondary_container" to p.onSecondaryContainer,
         )
         colorMap.forEach { (name, color) ->
             val id = res.getIdentifier(name, "color", PKG)
@@ -139,34 +276,48 @@ object ResHook {
         }
     }
 
+    private fun roundedShape(fill: Int, radii: FloatArray): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadii = radii
+        }
+    }
+
+    private fun md3CardRipple(
+        fill: Int,
+        ripple: Int,
+        radii: FloatArray,
+        insetL: Int,
+        insetT: Int,
+        insetR: Int,
+        insetB: Int,
+    ): Drawable {
+        val content = roundedShape(fill, radii)
+        val mask = roundedShape(Color.WHITE, radii)
+        val rippleDrawable = RippleDrawable(ColorStateList.valueOf(ripple), content, mask)
+        return InsetDrawable(rippleDrawable, insetL, insetT, insetR, insetB)
+    }
+
     private fun safeReplace(res: XResources, type: String, name: String, value: Any) {
         val id = res.getIdentifier(name, type, PKG)
-        if (id == 0) {
-            XposedBridge.log("FotMobMD3E: resource not found: $type/$name")
-            return
-        }
+        if (id == 0) return
         try {
             res.setReplacement(id, value)
-            XposedBridge.log("FotMobMD3E: replaced $type/$name")
         } catch (t: Throwable) {
             XposedBridge.log("FotMobMD3E: failed to replace $type/$name: $t")
         }
     }
 
-    private fun safeReplace(
-        res: XResources,
-        type: String,
-        name: String,
-        factory: () -> android.graphics.drawable.Drawable,
-    ) {
-        val id = res.getIdentifier(name, type, PKG)
+    private fun safeReplaceDrawable(res: XResources, name: String, factory: () -> Drawable) {
+        val id = res.getIdentifier(name, "drawable", PKG)
         if (id == 0) return
         try {
             res.setReplacement(id, object : XResources.DrawableLoader() {
-                override fun newDrawable(res: XResources, id: Int): android.graphics.drawable.Drawable = factory()
+                override fun newDrawable(res: XResources, id: Int): Drawable = factory()
             })
         } catch (t: Throwable) {
-            XposedBridge.log("FotMobMD3E: failed drawable loader for $type/$name: $t")
+            XposedBridge.log("FotMobMD3E: failed drawable loader for drawable/$name: $t")
         }
     }
 }
