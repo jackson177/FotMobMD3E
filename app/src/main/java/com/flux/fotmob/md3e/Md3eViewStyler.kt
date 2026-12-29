@@ -164,7 +164,7 @@ object Md3eViewStyler {
         // (never touches ImageView content bitmaps, team crests, photos, or cards)
         val bg = view.background
         if (bg != null) {
-            remapDrawable(bg, p, dp)
+            remapDrawable(bg, p)
         }
 
         // 11. Accent-tint green TextViews (e.g., live indicators / active labels) safely
@@ -187,7 +187,7 @@ object Md3eViewStyler {
         }
     }
 
-    private fun remapDrawable(drawable: android.graphics.drawable.Drawable, p: FluxPalette, dp: (Float) -> Float) {
+    private fun remapDrawable(drawable: android.graphics.drawable.Drawable, p: FluxPalette) {
         when (drawable) {
             is ColorDrawable -> {
                 FluxPalette.remapBackground(drawable.color, p)?.let { mapped ->
@@ -203,18 +203,18 @@ object Md3eViewStyler {
             }
             is LayerDrawable -> {
                 for (i in 0 until drawable.numberOfLayers) {
-                    remapDrawable(drawable.getDrawable(i), p, dp)
+                    remapDrawable(drawable.getDrawable(i), p)
                 }
             }
             is RippleDrawable -> {
                 drawable.setColor(ColorStateList.valueOf(p.ripple))
                 for (i in 0 until drawable.numberOfLayers) {
-                    remapDrawable(drawable.getDrawable(i), p, dp)
+                    remapDrawable(drawable.getDrawable(i), p)
                 }
             }
             is StateListDrawable -> {
                 // Only mutate current visible state to avoid unintended side effects
-                drawable.current?.let { if (it !== drawable) remapDrawable(it, p, dp) }
+                drawable.current?.let { if (it !== drawable) remapDrawable(it, p) }
             }
         }
     }
