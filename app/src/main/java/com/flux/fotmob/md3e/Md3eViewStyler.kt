@@ -61,8 +61,8 @@ object Md3eViewStyler {
 
     fun styleSingle(view: View, p: FluxPalette) {
         if (view.getTag(TAG_KEY) == TAG_DONE) {
-            // Keep segmented TabLayout pills in sync as tabs change or recycle
-            if (view.javaClass.name.endsWith(".TabLayout")) {
+            // Keep segmented TabLayout pills in sync (matches RetainableTabLayout too!)
+            if (view.javaClass.name.contains("TabLayout")) {
                 updateSegmentedTabs(view, p)
             }
             return
@@ -92,13 +92,21 @@ object Md3eViewStyler {
                 trySetInt(view, "setSubtitleTextColor", p.onSurfaceVariant)
             }
 
-            // 3. Top-right toolbar icon containers (Calendar, Search, 3-dot Overflow) -> Flux Notes circular tonal pills!
-            cls.contains("ActionMenuItemView") || cls.contains("OverflowMenuButton") -> {
+            // 3. Top-right toolbar icon containers (Calendar, Search, AND 3-dot Overflow!) -> Flux Notes circular tonal pills!
+            cls.contains("ActionMenuItemView") || cls.contains("OverflowMenuButton") || isDirectChildOfActionMenu(view) -> {
                 styleToolbarCircleIcon(view, p, dp)
             }
 
-            // 4. SwipeRefreshLayout / RecyclerView -> clean darkest surface behind segmented cards
-            cls.contains("RecyclerView") || cls.contains("SwipeRefreshLayout") -> {
+            // 4. SwipeRefreshLayout / RecyclerView -> clean darkest surface + clean side inset so TV icons never clip
+            cls.contains("RecyclerView") -> {
+                view.setBackgroundColor(p.background)
+                if (view is ViewGroup && view.paddingLeft == 0 && view.paddingRight == 0) {
+                    val side = dp(10f).toInt()
+                    view.setPadding(side, view.paddingTop, side, view.paddingBottom)
+                    view.clipToPadding = false
+                }
+            }
+            cls.contains("SwipeRefreshLayout") -> {
                 view.setBackgroundColor(p.background)
             }
 
@@ -138,8 +146,8 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 8. TabLayout (Yesterday | Today | Tomorrow...) -> Flux Notes segmented pill bar (NO green underline!)
-            cls.endsWith(".TabLayout") -> {
+            // 8. TabLayout / RetainableTabLayout (Yesterday | Today | Tomorrow...) -> Flux Notes segmented pill bar
+            cls.contains("TabLayout") -> {
                 styleSegmentedTabLayout(view, p, dp)
             }
 
@@ -448,6 +456,11 @@ object Md3eViewStyler {
         row.addView(chevron)
         attachPressScale(row, 0.97f)
         container.addView(row, 0)
+    }
+
+    private fun isDirectChildOfActionMenu(view: View): Boolean {
+        val parent = view.parent as? View ?: return false
+        return parent.javaClass.name.contains("ActionMenuView")
     }
 
     private fun isInsideToolbar(view: View): Boolean {
