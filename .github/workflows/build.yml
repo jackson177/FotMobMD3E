@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,16 +27,44 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Ensure persistent signing keystore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f app/signing.jks ]; then
+            keytool -genkeypair -v \
+              -keystore app/signing.jks \
+              -storepass fotmobmd3e \
+              -keypass fotmobmd3e \
+              -alias fotmobmd3e \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=FotMobMD3E, OU=Flux, O=Flux, L=Flux, S=Flux, C=US"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/signing.jks
+            git commit -m "Add persistent signing keystore [skip ci]"
+            git push origin HEAD:main
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
 
-      - name: Build Debug & Release APKs
-        run: gradle assembleDebug assembleRelease --no-daemon
+      - name: Build single signed Release APK
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk FotMobMD3E.apk
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: FotMobMD3E-apks
-          path: app/build/outputs/apk/*/*.apk
+      - name: Publish direct APK to latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes || true
+          git tag -f latest
+          git push origin latest --force
+          gh release create latest FotMobMD3E.apk \
+            --title "FotMob MD3E (Latest Signed Build)" \
+            --notes "Single consistently signed release APK. Installs directly over previous builds without signature conflicts."
