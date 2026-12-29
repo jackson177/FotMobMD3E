@@ -168,15 +168,9 @@ object ResHook {
             roundedShape(p.surfaceContainer, floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR))
         }
 
-        // 4. Date strip tab indicator -> crisp MD3E pill in dynamic `primary` (replaces FotMob green!)
+        // 4. Remove underline indicator completely (date strip now uses Flux Notes segmented pills)
         safeReplaceDrawable(res, "tab_indicator") {
-            val p = FluxPalette.resolve(res)
-            GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(p.primary)
-                val r = dp(4f)
-                cornerRadii = floatArrayOf(r, r, r, r, r, r, r, r)
-            }
+            ColorDrawable(Color.TRANSPARENT)
         }
 
         // 5. Expressive corner radius dimens
