@@ -94,7 +94,8 @@ object NavBarStyler {
         tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(24f).toInt()))
 
         if (isBottomNav(nav)) {
-            // Apply clean edge-to-edge bottom inset padding
+            // Generous MD3E bottom nav padding + clean edge-to-edge nav bar inset
+            nav.minimumHeight = dp(80f).toInt()
             nav.setOnApplyWindowInsetsListener { v, insets ->
                 val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
@@ -102,7 +103,7 @@ object NavBarStyler {
                     @Suppress("DEPRECATION")
                     insets.systemWindowInsetBottom
                 }
-                v.setPadding(v.paddingLeft, dp(6f).toInt(), v.paddingRight, bottomInset + dp(6f).toInt())
+                v.setPadding(v.paddingLeft, dp(10f).toInt(), v.paddingRight, bottomInset + dp(10f).toInt())
                 insets
             }
             nav.requestApplyInsets()
