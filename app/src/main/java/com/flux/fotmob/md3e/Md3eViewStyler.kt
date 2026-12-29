@@ -1,13 +1,16 @@
 package com.flux.fotmob.md3e
 
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -15,18 +18,24 @@ import android.view.animation.PathInterpolator
 import android.widget.CompoundButton
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import de.robv.android.xposed.XposedHelpers
+import java.lang.reflect.Proxy
 
 /**
- * Applies clean Material 3 Expressive (MD3E) styling to FotMob's native Views
- * without mutating shared card backgrounds into mismatched checkerboard shades.
- * Segmented match cards are handled cleanly at the resource level in [ResHook].
+ * Applies Flux Notes / Flux Weather MD3E styling to FotMob's native Android Views:
+ *  - Circular tonal icon containers (`40dp × 40dp`, `surfaceContainer`) for top-right toolbar icons
+ *  - Segmented pill `TabLayout` (Today / Yesterday / Tomorrow...) matching Flux Notes (`All | Notes | Lists | Starred`)
+ *    with ZERO FotMob green underline!
+ *  - Injected MD3E "Following" card inside the More screen that opens native Following
+ *  - Expressive rounded pills, switches, buttons, FABs, bottom sheets, and press-scale animations
  */
 object Md3eViewStyler {
 
     private const val TAG_KEY = 0x7F7E0002
     private const val TAG_DONE = 1
+    private const val TAG_FOLLOWING_ROW = "flux_md3e_following_row"
     private val PRESS_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     fun styleTree(root: View, modulePath: String) {
@@ -51,7 +60,13 @@ object Md3eViewStyler {
     }
 
     fun styleSingle(view: View, p: FluxPalette) {
-        if (view.getTag(TAG_KEY) == TAG_DONE) return
+        if (view.getTag(TAG_KEY) == TAG_DONE) {
+            // Keep segmented TabLayout pills in sync as tabs change or recycle
+            if (view.javaClass.name.endsWith(".TabLayout")) {
+                updateSegmentedTabs(view, p)
+            }
+            return
+        }
         view.setTag(TAG_KEY, TAG_DONE)
 
         val cls = view.javaClass.name
@@ -65,12 +80,11 @@ object Md3eViewStyler {
                 trySetFloat(view, "setCardElevation", 0f)
                 trySetFloat(view, "setMaxCardElevation", 0f)
                 trySetInt(view, "setCardBackgroundColor", p.surfaceContainer)
-                trySetInt(view, "setStrokeColor", p.outlineVariant)
                 trySetInt(view, "setStrokeWidth", 0)
                 attachPressScale(view)
             }
 
-            // 2. Toolbars / AppBars -> unified dynamic surface (no harsh contrast seam)
+            // 2. Toolbars / AppBars -> unified dynamic surface + circular icon buttons on the right
             cls.contains("AppBarLayout") || cls.endsWith(".Toolbar") || cls.endsWith(".MaterialToolbar") -> {
                 view.setBackgroundColor(p.surface)
                 view.elevation = 0f
@@ -78,12 +92,17 @@ object Md3eViewStyler {
                 trySetInt(view, "setSubtitleTextColor", p.onSurfaceVariant)
             }
 
-            // 3. SwipeRefreshLayout / RecyclerView -> clean darkest surface behind segmented cards
+            // 3. Top-right toolbar icon containers (Calendar, Search, 3-dot Overflow) -> Flux Notes circular tonal pills!
+            cls.contains("ActionMenuItemView") || cls.contains("OverflowMenuButton") -> {
+                styleToolbarCircleIcon(view, p, dp)
+            }
+
+            // 4. SwipeRefreshLayout / RecyclerView -> clean darkest surface behind segmented cards
             cls.contains("RecyclerView") || cls.contains("SwipeRefreshLayout") -> {
                 view.setBackgroundColor(p.background)
             }
 
-            // 4. MaterialButton -> full pill shape, Flux dynamic colors, spring press animation
+            // 5. MaterialButton -> full pill shape, Flux dynamic colors, spring press animation
             cls.contains("MaterialButton") -> {
                 trySetInt(view, "setCornerRadius", dp(28f).toInt())
                 trySetColorStateList(view, "setRippleColor", ColorStateList.valueOf(p.ripple))
@@ -91,14 +110,14 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 5. FloatingActionButton -> MD3E rounded squircle container in primaryContainer
+            // 6. FloatingActionButton -> MD3E rounded squircle container in primaryContainer
             cls.contains("FloatingActionButton") -> {
                 view.backgroundTintList = ColorStateList.valueOf(p.primaryContainer)
                 trySetColorStateList(view, "setImageTintList", ColorStateList.valueOf(p.onPrimaryContainer))
                 attachPressScale(view, 0.94f)
             }
 
-            // 6. Chips -> pill shape, dynamic secondaryContainer / surfaceContainerHigh
+            // 7. Chips -> pill shape, dynamic secondaryContainer / surfaceContainerHigh
             cls.endsWith(".Chip") -> {
                 trySetFloat(view, "setChipCornerRadius", dp(999f))
                 val states = arrayOf(
@@ -119,20 +138,12 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 7. TabLayout -> clean surface matching toolbar + dynamic primary pill indicator
+            // 8. TabLayout (Yesterday | Today | Tomorrow...) -> Flux Notes segmented pill bar (NO green underline!)
             cls.endsWith(".TabLayout") -> {
-                view.setBackgroundColor(p.surface)
-                view.elevation = 0f
-                trySetInt(view, "setSelectedTabIndicatorColor", p.primary)
-                trySetInt(view, "setSelectedTabIndicatorHeight", dp(3f).toInt())
-                try {
-                    val m = view.javaClass.getMethod("setTabTextColors", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                    m.invoke(view, p.onSurfaceVariant, p.primary)
-                } catch (_: Throwable) {
-                }
+                styleSegmentedTabLayout(view, p, dp)
             }
 
-            // 8. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
+            // 9. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
             cls.contains("SwitchMaterial") || cls.contains("SwitchCompat") -> {
                 if (view is CompoundButton) {
                     val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
@@ -149,7 +160,7 @@ object Md3eViewStyler {
                 }
             }
 
-            // 9. BottomSheet containers (CoordinatorLayout design_bottom_sheet)
+            // 10. BottomSheet containers (CoordinatorLayout design_bottom_sheet)
             view.id != View.NO_ID && isResourceName(view, "design_bottom_sheet") -> {
                 val bg = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
@@ -160,16 +171,37 @@ object Md3eViewStyler {
                 view.background = bg
             }
 
-            // 10. Icon buttons -> circular ripple container feedback
+            // 11. Standard ImageButtons -> circular press feedback
             view is ImageButton -> {
-                attachPressScale(view, 0.92f)
+                if (isInsideToolbar(view)) {
+                    styleToolbarCircleIcon(view, p, dp)
+                } else {
+                    attachPressScale(view, 0.92f)
+                }
             }
         }
 
-        // 11. ONLY remap FotMob brand-green accents inside backgrounds/ripples (never neutral card shades!)
+        // 12. Inject "Following" MD3E shortcut card at the top of the More screen
+        if (view is ViewGroup && isMoreScreenContainer(view)) {
+            maybeInjectFollowingCard(view, p, dp)
+        }
+
+        // 13. Style Live chip button as a crisp MD3E pill
+        if (view.id != View.NO_ID && (isResourceName(view, "live") && (view is TextView || view is LinearLayout))) {
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(p.surfaceContainerHigh)
+                cornerRadius = dp(999f)
+            }
+            if (view is ViewGroup || (view is TextView && view.text.toString().equals("Live", ignoreCase = true))) {
+                view.background = RippleDrawable(ColorStateList.valueOf(p.ripple), bg, bg)
+            }
+        }
+
+        // 14. ONLY remap FotMob brand-green accents inside backgrounds/ripples (never neutral card shades!)
         view.background?.let { remapAccentOnly(it, p) }
 
-        // 12. Accent-tint green TextViews (live scores, active indicators) to dynamic primary
+        // 15. Accent-tint green TextViews (live scores, active indicators) to dynamic primary
         if (view is TextView && !cls.contains("Chip") && !cls.contains("MaterialButton")) {
             val current = view.currentTextColor
             FluxPalette.remapAccent(current, p)?.let { mapped ->
@@ -180,7 +212,7 @@ object Md3eViewStyler {
             }
         }
 
-        // 13. Recolor ONLY solid-tinted brand-green vector icons (never team crests/photos)
+        // 16. Recolor ONLY solid-tinted brand-green vector icons (never team crests/photos)
         if (view is ImageView && view.imageTintList != null) {
             val tint = view.imageTintList!!.defaultColor
             FluxPalette.remapAccent(tint, p)?.let { mapped ->
@@ -188,12 +220,248 @@ object Md3eViewStyler {
             }
         }
 
-        // 14. Fix flat root containers (Activity decor / main content) to deepest Flux surface
+        // 17. Ensure root content containers match deepest Flux surface
         if (isResourceName(view, "content") || isResourceName(view, "container") || isResourceName(view, "main")) {
             if (view.background is ColorDrawable) {
                 view.setBackgroundColor(p.background)
             }
         }
+    }
+
+    /**
+     * Styles top-right toolbar icons (Calendar, Search, 3-dot Overflow) inside crisp
+     * circular `surfaceContainer` containers matching Flux Notes' header menu button.
+     */
+    private fun styleToolbarCircleIcon(view: View, p: FluxPalette, dp: (Float) -> Float) {
+        val circle = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(p.surfaceContainerHigh)
+        }
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+        val inset = dp(3f).toInt()
+        view.background = InsetDrawable(
+            RippleDrawable(ColorStateList.valueOf(p.ripple), circle, mask),
+            inset, inset, inset, inset,
+        )
+        val pad = dp(9f).toInt()
+        view.setPadding(pad, pad, pad, pad)
+        val minSize = dp(44f).toInt()
+        view.minimumWidth = minSize
+        view.minimumHeight = minSize
+        if (view is ImageView) {
+            view.imageTintList = ColorStateList.valueOf(p.onSurface)
+        } else if (view is TextView) {
+            view.setTextColor(p.onSurface)
+            for (d in view.compoundDrawables) {
+                d?.setTint(p.onSurface)
+            }
+        }
+        attachPressScale(view, 0.90f)
+    }
+
+    /**
+     * Transforms FotMob's date strip `TabLayout` into a Flux Notes-style segmented
+     * pill control:
+     *  - Outer rounded container (`surfaceContainer`, `20dp` radius)
+     *  - Completely removes the green underline indicator
+     *  - Selected tab = solid `primary` rounded pill with bold `onPrimary` text
+     *  - Unselected tabs = tonal `surfaceContainerHigh` rounded segments with `onSurfaceVariant` text
+     */
+    private fun styleSegmentedTabLayout(tabLayout: View, p: FluxPalette, dp: (Float) -> Float) {
+        // Kill the underline indicator 100%
+        trySetInt(tabLayout, "setSelectedTabIndicatorHeight", 0)
+        trySetInt(tabLayout, "setSelectedTabIndicatorColor", Color.TRANSPARENT)
+        try {
+            val m = tabLayout.javaClass.getMethod("setSelectedTabIndicator", android.graphics.drawable.Drawable::class.java)
+            m.invoke(tabLayout, ColorDrawable(Color.TRANSPARENT))
+        } catch (_: Throwable) {
+        }
+        trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
+
+        // Rounded outer track container
+        val trackBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(p.surfaceContainer)
+            cornerRadius = dp(20f)
+        }
+        val sideMargin = dp(12f).toInt()
+        val vertMargin = dp(6f).toInt()
+        tabLayout.background = InsetDrawable(trackBg, sideMargin, vertMargin, sideMargin, vertMargin)
+        tabLayout.elevation = 0f
+        val innerPad = dp(4f).toInt()
+        tabLayout.setPadding(sideMargin + innerPad, vertMargin + innerPad, sideMargin + innerPad, vertMargin + innerPad)
+
+        // Hook tab selection changes dynamically using a Proxy for TabLayout$OnTabSelectedListener
+        try {
+            val listenerCls = tabLayout.context.classLoader.loadClass(
+                "com.google.android.material.tabs.TabLayout\$OnTabSelectedListener",
+            )
+            val proxy = Proxy.newProxyInstance(
+                listenerCls.classLoader,
+                arrayOf(listenerCls),
+            ) { _, _, _ ->
+                tabLayout.post { updateSegmentedTabs(tabLayout, p) }
+                null
+            }
+            tabLayout.javaClass.getMethod("addOnTabSelectedListener", listenerCls).invoke(tabLayout, proxy)
+        } catch (_: Throwable) {
+        }
+
+        // Initial pass once tabs are laid out
+        tabLayout.post { updateSegmentedTabs(tabLayout, p) }
+        tabLayout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            tabLayout.post { updateSegmentedTabs(tabLayout, p) }
+        }
+    }
+
+    private fun updateSegmentedTabs(tabLayout: View, p: FluxPalette) {
+        if (tabLayout !is ViewGroup || tabLayout.childCount == 0) return
+        val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
+        val dm = tabLayout.context.resources.displayMetrics
+        fun dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm)
+
+        val selectedPos = try {
+            XposedHelpers.callMethod(tabLayout, "getSelectedTabPosition") as? Int ?: -1
+        } catch (_: Throwable) {
+            -1
+        }
+        val gap = dp(3f).toInt().coerceAtLeast(1)
+
+        for (i in 0 until strip.childCount) {
+            val tabView = strip.getChildAt(i) ?: continue
+            val isSelected = i == selectedPos || tabView.isSelected
+            val radius = if (isSelected) dp(16f) else dp(10f)
+            val fill = if (isSelected) p.primary else p.surfaceContainerHigh
+            val textColor = if (isSelected) p.onPrimary else p.onSurfaceVariant
+
+            val pill = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(fill)
+                cornerRadius = radius
+            }
+            tabView.background = InsetDrawable(pill, gap, gap, gap, gap)
+            tabView.minimumHeight = dp(38f).toInt()
+            styleTabText(tabView, textColor, isSelected)
+        }
+    }
+
+    private fun styleTabText(root: View, color: Int, isSelected: Boolean) {
+        if (root is TextView) {
+            root.setTextColor(color)
+            root.typeface = Typeface.create(
+                "sans-serif",
+                if (isSelected) Typeface.BOLD else Typeface.NORMAL,
+            )
+            root.isAllCaps = false
+            return
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                styleTabText(root.getChildAt(i), color, isSelected)
+            }
+        }
+    }
+
+    /**
+     * Detects FotMob's More screen vertical container and injects a clean MD3E
+     * "Following" shortcut card at the top so users can still reach Following
+     * after moving it out of the 4-tab bottom navigation bar.
+     */
+    private fun isMoreScreenContainer(view: ViewGroup): Boolean {
+        val name = view.id.takeIf { it != View.NO_ID }?.let {
+            try { view.resources.getResourceEntryName(it).lowercase() } catch (_: Throwable) { "" }
+        } ?: ""
+        return view is LinearLayout &&
+            view.orientation == LinearLayout.VERTICAL &&
+            (name.contains("more_menu") || name.contains("more_list") || name.contains("settings_container"))
+    }
+
+    private fun maybeInjectFollowingCard(container: ViewGroup, p: FluxPalette, dp: (Float) -> Float) {
+        if (container.findViewWithTag<View>(TAG_FOLLOWING_ROW) != null) return
+        val ctx: Context = container.context
+        val row = LinearLayout(ctx).apply {
+            tag = TAG_FOLLOWING_ROW
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            val padH = dp(16f).toInt()
+            val padV = dp(14f).toInt()
+            setPadding(padH, padV, padH, padV)
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(p.surfaceContainer)
+                cornerRadius = dp(24f)
+            }
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Color.WHITE)
+                cornerRadius = dp(24f)
+            }
+            background = RippleDrawable(ColorStateList.valueOf(p.ripple), bg, mask)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                setMargins(dp(12f).toInt(), dp(8f).toInt(), dp(12f).toInt(), dp(8f).toInt())
+            }
+            layoutParams = lp
+            setOnClickListener { NavBarStyler.openFavorites() }
+        }
+
+        // Circular tonal star icon container
+        val starResId = ctx.resources.getIdentifier("fotmob_ui_icon_android_favorites_active", "drawable", ctx.packageName)
+        val iconBox = ImageView(ctx).apply {
+            val size = dp(40f).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = dp(14f).toInt()
+            }
+            val pIcon = dp(9f).toInt()
+            setPadding(pIcon, pIcon, pIcon, pIcon)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(p.secondaryContainer)
+            }
+            if (starResId != 0) setImageResource(starResId)
+            imageTintList = ColorStateList.valueOf(p.onSecondaryContainer)
+        }
+
+        val label = TextView(ctx).apply {
+            text = "Following"
+            setTextColor(p.onSurface)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val chevron = TextView(ctx).apply {
+            text = "›"
+            setTextColor(p.onSurfaceVariant)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+        }
+
+        row.addView(iconBox)
+        row.addView(label)
+        row.addView(chevron)
+        attachPressScale(row, 0.97f)
+        container.addView(row, 0)
+    }
+
+    private fun isInsideToolbar(view: View): Boolean {
+        var parent: View? = view.parent as? View
+        var depth = 0
+        while (parent != null && depth < 4) {
+            val n = parent.javaClass.name
+            if (n.endsWith(".Toolbar") || n.endsWith(".MaterialToolbar") || n.contains("ActionMenuView")) {
+                return true
+            }
+            parent = parent.parent as? View
+            depth++
+        }
+        return false
     }
 
     private fun remapAccentOnly(drawable: android.graphics.drawable.Drawable, p: FluxPalette) {
@@ -245,8 +513,8 @@ object Md3eViewStyler {
     private fun isResourceName(view: View, target: String): Boolean {
         if (view.id == View.NO_ID) return false
         return try {
-            view.resources.getResourceEntryName(view.id).equals(target, ignoreCase = true) ||
-                view.resources.getResourceEntryName(view.id).contains(target, ignoreCase = true)
+            val n = view.resources.getResourceEntryName(view.id)
+            n.equals(target, ignoreCase = true) || n.contains(target, ignoreCase = true)
         } catch (_: Throwable) {
             false
         }
