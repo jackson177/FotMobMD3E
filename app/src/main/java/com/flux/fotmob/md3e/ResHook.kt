@@ -50,11 +50,12 @@ object ResHook {
             ColorDrawable(FluxPalette.resolve(res).surfaceContainerLow)
         }
 
-        // 3. Expressive MD3E segmented cards (consistent colors, 24dp outer corners, 6dp inner corners)
-        val outerR = dp(24f)
-        val innerR = dp(6f)
-        val sidePad = dp(12f).toInt()
-        val gap = dp(2f).toInt().coerceAtLeast(1)
+        // 3. Expressive MD3E segmented cards
+        // IMPORTANT: Use 0dp horizontal inset inside drawables so TV/bell icons never clip!
+        // Horizontal card inset (12dp) is applied on the RecyclerView in Md3eViewStyler.
+        val outerR = dp(20f)
+        val innerR = dp(4f)
+        val gap = dp(1f).toInt().coerceAtLeast(1)
 
         // League / group header (top of card) — lifted tonal header
         safeReplaceDrawable(res, "livematches_league_header_background") {
@@ -63,7 +64,7 @@ object ResHook {
                 fill = p.surfaceContainerHigh,
                 ripple = p.ripple,
                 radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
-                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap,
+                insetL = 0, insetT = gap * 2, insetR = 0, insetB = gap,
             )
         }
 
@@ -74,16 +75,16 @@ object ResHook {
                 fill = p.surfaceContainerHigh,
                 ripple = p.ripple,
                 radii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR),
-                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap * 2,
+                insetL = 0, insetT = gap * 2, insetR = 0, insetB = gap * 2,
             )
         }
 
-        // Card top (non-clickable & clickable)
+        // Match / inner rows — FotMob reuses card_top* for middle rows, so keep inner corners crisp (4dp)
         safeReplaceDrawable(res, "card_top") {
             val p = FluxPalette.resolve(res)
             InsetDrawable(
-                roundedShape(p.surfaceContainer, floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR)),
-                sidePad, gap * 2, sidePad, gap,
+                roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
+                0, gap, 0, gap,
             )
         }
         safeReplaceDrawable(res, "card_top_clickable") {
@@ -91,24 +92,24 @@ object ResHook {
             md3CardRipple(
                 fill = p.surfaceContainer,
                 ripple = p.ripple,
-                radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
-                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap,
+                radii = floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR),
+                insetL = 0, insetT = gap, insetR = 0, insetB = gap,
             )
         }
         safeReplaceDrawable(res, "card_top_selected") {
             val p = FluxPalette.resolve(res)
             InsetDrawable(
-                roundedShape(p.secondaryContainer, floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR)),
-                sidePad, gap * 2, sidePad, gap,
+                roundedShape(p.secondaryContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
+                0, gap, 0, gap,
             )
         }
 
-        // Card middle item (non-clickable & clickable) — SAME surfaceContainer as top/bottom!
+        // Card middle item (non-clickable & clickable)
         safeReplaceDrawable(res, "card_item") {
             val p = FluxPalette.resolve(res)
             InsetDrawable(
                 roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
-                sidePad, gap, sidePad, gap,
+                0, gap, 0, gap,
             )
         }
         safeReplaceDrawable(res, "card_item_clickable") {
@@ -117,16 +118,16 @@ object ResHook {
                 fill = p.surfaceContainer,
                 ripple = p.ripple,
                 radii = floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR),
-                insetL = sidePad, insetT = gap, insetR = sidePad, insetB = gap,
+                insetL = 0, insetT = gap, insetR = 0, insetB = gap,
             )
         }
 
-        // Card bottom (non-clickable & clickable)
+        // Card bottom (non-clickable & clickable) — 20dp rounded bottom caps off the league card
         safeReplaceDrawable(res, "card_bottom") {
             val p = FluxPalette.resolve(res)
             InsetDrawable(
                 roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR)),
-                sidePad, gap, sidePad, gap * 2,
+                0, gap, 0, gap * 2,
             )
         }
         safeReplaceDrawable(res, "card_bottom_clickable") {
@@ -135,7 +136,7 @@ object ResHook {
                 fill = p.surfaceContainer,
                 ripple = p.ripple,
                 radii = floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR),
-                insetL = sidePad, insetT = gap, insetR = sidePad, insetB = gap * 2,
+                insetL = 0, insetT = gap, insetR = 0, insetB = gap * 2,
             )
         }
 
@@ -146,7 +147,7 @@ object ResHook {
                 fill = p.surfaceContainer,
                 ripple = p.ripple,
                 radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
-                insetL = sidePad, insetT = gap * 2, insetR = sidePad, insetB = gap,
+                insetL = 0, insetT = gap * 2, insetR = 0, insetB = gap,
             )
         }
         safeReplaceDrawable(res, "ripple_card_bottom_8dp") {
@@ -155,7 +156,7 @@ object ResHook {
                 fill = p.surfaceContainer,
                 ripple = p.ripple,
                 radii = floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR),
-                insetL = sidePad, insetT = gap, insetR = sidePad, insetB = gap * 2,
+                insetL = 0, insetT = gap, insetR = 0, insetB = gap * 2,
             )
         }
         safeReplaceDrawable(res, "bottomsheet_background") {
