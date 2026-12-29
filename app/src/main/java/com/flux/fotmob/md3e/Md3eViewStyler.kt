@@ -71,7 +71,7 @@ object Md3eViewStyler {
 
         val cls = view.javaClass.name
         val dm = view.context.resources.displayMetrics
-        fun dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm)
+        val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm) }
 
         when {
             // 1. Cards (MaterialCardView / CardView) -> expressive 24dp corners, tonal surfaceContainer, 0 elevation
@@ -321,7 +321,7 @@ object Md3eViewStyler {
         if (tabLayout !is ViewGroup || tabLayout.childCount == 0) return
         val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
         val dm = tabLayout.context.resources.displayMetrics
-        fun dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm)
+        val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm) }
 
         val selectedPos = try {
             XposedHelpers.callMethod(tabLayout, "getSelectedTabPosition") as? Int ?: -1
