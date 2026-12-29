@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FotMob MD3E</string>
+    <string name="xposed_description">Applies Flux-style Material 3 Expressive dynamic colors, floating morphing pill bottom navigation, Flux Weather menu icon, expressive rounded shapes, and animations to FotMob.</string>
+</resources>
