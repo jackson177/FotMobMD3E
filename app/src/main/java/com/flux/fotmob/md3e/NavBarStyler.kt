@@ -22,18 +22,14 @@ import android.widget.TextView
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import java.lang.ref.WeakReference
-import kotlin.math.abs
-import kotlin.math.sin
 
 /**
- * Restyles FotMob's Material `BottomNavigationView` and `NavigationRailView`
- * to match jackson177's Flux Notes / Flux Weather dock:
+ * Restyles FotMob's Material `BottomNavigationView` and `NavigationRailView`:
  *  - Clean 4-tab layout: Matches | News | Leagues | More (Menu)
- *  - Moves "Following" (`navigation_favorites`) out of the bottom bar and exposes
- *    [openFavorites] so the injected "Following" card inside the More screen opens it natively.
- *  - Animated sliding & morphing pill (`64dp + 16dp * |sin(progress * PI)|`, height `32dp`)
- *    in `secondaryContainer`.
- *  - Keeps FotMob's Matches/News/Leagues icons (filled when selected, unfilled when not).
+ *  - Moves "Following" (`navigation_favorites`) into the More menu ([openFavorites]).
+ *  - Compact Flux Weather / Google MD3 height (`8dp` top/bottom padding + nav bar inset).
+ *  - SINGLE crisp Google-style indicator animation: pill expands from the center of the
+ *    selected tab outward to full width (`64dp × 32dp`) — no double animation, no sliding!
  *  - Uses Flux Weather's `flux_menu` / `flux_menu_selected` for the More/Menu tab.
  */
 object NavBarStyler {
@@ -60,10 +56,6 @@ object NavBarStyler {
             name.endsWith(".NavigationRailView")
     }
 
-    /**
-     * Navigates directly to FotMob's native Following tab even though it is
-     * hidden from the 4-tab bottom navigation bar.
-     */
     fun openFavorites(): Boolean {
         val nav = lastBottomNavRef?.get() ?: return false
         val favId = favoritesItemId.takeIf { it != 0 }
@@ -72,7 +64,6 @@ object NavBarStyler {
         return try {
             val menu = XposedHelpers.callMethod(nav, "getMenu") as? Menu ?: return false
             val item = menu.findItem(favId) ?: return false
-            // Try invoking the BottomNavigationView's internal OnItemSelectedListener directly
             val listener = try {
                 XposedHelpers.getObjectField(nav, "selectedListener")
             } catch (_: Throwable) {
@@ -83,7 +74,6 @@ object NavBarStyler {
                 m.invoke(listener, item)
                 true
             } else {
-                // Fallback: temporarily show, select, then hide again
                 item.isVisible = true
                 XposedHelpers.callMethod(nav, "setSelectedItemId", favId)
                 nav.post { item.isVisible = false }
@@ -105,7 +95,7 @@ object NavBarStyler {
         val ctx = nav.context
         val p = FluxPalette.resolve(ctx)
         val dm = ctx.resources.displayMetrics
-        fun dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm)
+        val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm) }
 
         // 1. Dynamic surfaceContainerLow background with no elevation shadow / divider
         nav.background = ColorDrawable(p.surfaceContainerLow)
@@ -137,9 +127,12 @@ object NavBarStyler {
         tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(false))
         tryInvoke(nav, "setLabelVisibilityMode", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(1 /* LABELED */))
         tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(24f).toInt()))
+        tryInvoke(nav, "setItemPaddingTop", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(6f).toInt()))
+        tryInvoke(nav, "setItemPaddingBottom", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(4f).toInt()))
 
+        // Compact Flux Weather / Google MD3 height (no bloated minimumHeight!)
         if (isBottomNav(nav)) {
-            nav.minimumHeight = dp(80f).toInt()
+            nav.minimumHeight = 0
             nav.setOnApplyWindowInsetsListener { v, insets ->
                 val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
@@ -147,18 +140,18 @@ object NavBarStyler {
                     @Suppress("DEPRECATION")
                     insets.systemWindowInsetBottom
                 }
-                v.setPadding(v.paddingLeft, dp(10f).toInt(), v.paddingRight, bottomInset + dp(10f).toInt())
+                v.setPadding(v.paddingLeft, dp(6f).toInt(), v.paddingRight, bottomInset + dp(4f).toInt())
                 insets
             }
             nav.requestApplyInsets()
         }
 
-        // 3. Configure menu: hide Following tab (moved into More menu) + replace More icon with Flux Weather menu
+        // 3. Configure menu: hide Following tab (moved into More menu) + Flux Weather menu icon
         configureMenu(nav, modulePath)
 
-        // 4. Attach Flux Weather sliding & morphing pill overlay for BottomNavigationView
+        // 4. Attach SINGLE center-expand pill indicator (Google MD3 standard)
         if (isBottomNav(nav) && nav is ViewGroup) {
-            attachSlidingPill(nav, p, dp(32f), dp(64f), dp(16f))
+            attachCenterExpandPill(nav, p, dp(32f), dp(64f))
         } else if (isNavRail(nav)) {
             tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(true))
             tryInvoke(nav, "setItemActiveIndicatorColor", arrayOf(ColorStateList::class.java), arrayOf(ColorStateList.valueOf(p.secondaryContainer)))
@@ -166,7 +159,6 @@ object NavBarStyler {
             tryInvoke(nav, "setItemActiveIndicatorHeight", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(32f).toInt()))
         }
 
-        // 5. Restyle internal item typography & run initial selection animation
         nav.post {
             styleNavItems(nav, p)
         }
@@ -187,12 +179,10 @@ object NavBarStyler {
             for (i in 0 until menu.size()) {
                 val item: MenuItem = menu.getItem(i)
                 val title = item.title?.toString()?.lowercase() ?: ""
-                // Move Following into the More menu by hiding it from the bottom bar
                 if ((favResId != 0 && item.itemId == favResId) || title == "following" || title == "favorites") {
                     item.isVisible = false
                     continue
                 }
-                // Replace More tab icon with Flux Weather menu icon selector
                 if (selector != null && ((moreResId != 0 && item.itemId == moreResId) || title == "more")) {
                     item.icon = selector.constantState?.newDrawable(res) ?: selector
                 }
@@ -202,13 +192,12 @@ object NavBarStyler {
         }
     }
 
-    private fun attachSlidingPill(nav: ViewGroup, p: FluxPalette, pillHeightPx: Float, baseWidthPx: Float, stretchPx: Float) {
+    private fun attachCenterExpandPill(nav: ViewGroup, p: FluxPalette, pillHeightPx: Float, targetWidthPx: Float) {
         val menuView = findMenuView(nav) ?: return
-        val pillDrawable = FluxSlidingPillDrawable(
-            color = p.secondaryContainer,
+        val pillDrawable = CenterExpandPillDrawable(
+            baseColor = p.secondaryContainer,
             pillHeight = pillHeightPx,
-            baseWidth = baseWidthPx,
-            stretchWidth = stretchPx,
+            targetWidth = targetWidthPx,
             isRtl = nav.layoutDirection == View.LAYOUT_DIRECTION_RTL,
         )
 
@@ -230,16 +219,14 @@ object NavBarStyler {
         }
 
         val initialVisible = visibleChildren()
-        val initialIdx = visibleSelectedIndex(initialVisible)
-        pillDrawable.snapTo(initialIdx, initialVisible.size.coerceAtLeast(1))
+        var lastSelected = visibleSelectedIndex(initialVisible)
+        pillDrawable.snapTo(lastSelected, initialVisible.size.coerceAtLeast(1))
 
         menuView.background = pillDrawable
         menuView.clipChildren = false
         menuView.clipToPadding = false
 
-        var lastSelected = initialIdx
-
-        val syncSelection = { animate: Boolean ->
+        val syncLayout = {
             val visible = visibleChildren()
             val count = visible.size.coerceAtLeast(1)
             val idx = visibleSelectedIndex(visible)
@@ -247,29 +234,17 @@ object NavBarStyler {
             findFirstIconCenterY(menuView, visible)?.let { cy ->
                 pillDrawable.centerY = cy
             }
-            if (idx != lastSelected || !animate) {
-                if (animate) {
-                    pillDrawable.animateTo(lastSelected, idx, count)
-                    animateItemIcons(visible, idx)
-                } else {
-                    pillDrawable.snapTo(idx, count)
-                    animateItemIcons(visible, idx, instant = true)
-                }
+            if (idx != lastSelected) {
                 lastSelected = idx
+                pillDrawable.expandAt(idx, count)
                 styleNavItems(nav, p)
+            } else {
+                pillDrawable.snapTo(idx, count)
             }
-        }
-
-        menuView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            syncSelection(false)
         }
 
         menuView.viewTreeObserver.addOnGlobalLayoutListener {
-            val visible = visibleChildren()
-            val idx = visibleSelectedIndex(visible)
-            if (idx != lastSelected) {
-                syncSelection(true)
-            }
+            syncLayout()
         }
     }
 
@@ -306,24 +281,6 @@ object NavBarStyler {
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) {
                 applyLabelStyle(root.getChildAt(i), isActive, p)
-            }
-        }
-    }
-
-    private fun animateItemIcons(visible: List<View>, activeIdx: Int, instant: Boolean = false) {
-        for (i in visible.indices) {
-            val icon = findIconView(visible[i]) ?: continue
-            val targetScale = if (i == activeIdx) 1.06f else 1.0f
-            if (instant) {
-                icon.scaleX = targetScale
-                icon.scaleY = targetScale
-            } else {
-                icon.animate()
-                    .scaleX(targetScale)
-                    .scaleY(targetScale)
-                    .setDuration(150L)
-                    .setInterpolator(EMPHASIZED_DECEL)
-                    .start()
             }
         }
     }
@@ -379,45 +336,47 @@ object NavBarStyler {
         }
     }
 
-    private class FluxSlidingPillDrawable(
-        color: Int,
+    /**
+     * Single Google MD3 standard active indicator animation:
+     * Expands cleanly from the center of the selected tab outward to both sides.
+     */
+    private class CenterExpandPillDrawable(
+        private val baseColor: Int,
         private val pillHeight: Float,
-        private val baseWidth: Float,
-        private val stretchWidth: Float,
+        private val targetWidth: Float,
         var isRtl: Boolean,
     ) : android.graphics.drawable.Drawable() {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
+            color = baseColor
             style = Paint.Style.FILL
         }
         private val rect = RectF()
-        private var currentPos = 0f
+        private var tabIndex = 0
         private var tabCount = 4
-        private var animProgress = 0f
+        private var fraction = 1f
         private var animator: ValueAnimator? = null
         var centerY: Float? = null
 
         fun snapTo(index: Int, count: Int) {
-            animator?.cancel()
             tabCount = count.coerceAtLeast(1)
-            currentPos = index.toFloat().coerceIn(0f, (tabCount - 1).toFloat())
-            animProgress = 0f
+            tabIndex = index.coerceIn(0, tabCount - 1)
+            if (animator?.isRunning != true) {
+                fraction = 1f
+            }
             invalidateSelf()
         }
 
-        fun animateTo(from: Int, to: Int, count: Int) {
+        fun expandAt(index: Int, count: Int) {
             animator?.cancel()
             tabCount = count.coerceAtLeast(1)
-            val start = from.toFloat().coerceIn(0f, (tabCount - 1).toFloat())
-            val end = to.toFloat().coerceIn(0f, (tabCount - 1).toFloat())
+            tabIndex = index.coerceIn(0, tabCount - 1)
+            fraction = 0f
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 280L
+                duration = 220L
                 interpolator = EMPHASIZED_DECEL
                 addUpdateListener { va ->
-                    val t = va.animatedValue as Float
-                    currentPos = start + (end - start) * t
-                    animProgress = t
+                    fraction = va.animatedValue as Float
                     invalidateSelf()
                 }
                 start()
@@ -428,11 +387,14 @@ object NavBarStyler {
             val b = bounds
             if (b.isEmpty) return
             val slot = b.width().toFloat() / tabCount
-            val rawCx = b.left + slot * (currentPos + 0.5f)
+            val rawCx = b.left + slot * (tabIndex + 0.5f)
             val cx = if (isRtl) b.right - (rawCx - b.left) else rawCx
-            val width = minOf(slot, baseWidth + stretchWidth * abs(sin(animProgress * Math.PI)).toFloat())
+            val width = minOf(slot, targetWidth * fraction)
             val cy = centerY ?: (b.top + pillHeight / 2f + (b.height() * 0.14f))
             val radius = pillHeight / 2f
+
+            val alpha = ((0.35f + 0.65f * fraction).coerceIn(0f, 1f) * Color.alpha(baseColor)).toInt()
+            paint.color = Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
 
             rect.set(cx - width / 2f, cy - radius, cx + width / 2f, cy + radius)
             canvas.drawRoundRect(rect, radius, radius, paint)
