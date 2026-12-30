@@ -26,6 +26,10 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- Style window insets after attachment so opening Search can finish creating its window.
+- Give Following a wider, taller pill and align the News strip to its leading edge.
+- Theme the date picker grid, weekday header, Today action and date selection states.
+- Use Android's haptic feedback setting for one tick on bottom destination changes.
 - Match detail tabs start at the leading edge. Match-specific colors and surfaces apply to the score panel, previews, voting, player details, tables and H2H.
 - Keep each bottom navigation icon at the same height during Material selection transitions.
 - Use the More screen's Lineup Builder and Settings rows to locate the Following shortcut.

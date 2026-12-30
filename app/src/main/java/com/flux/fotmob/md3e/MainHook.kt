@@ -69,11 +69,7 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val activity = param.thisObject as? Activity ?: return
                     if (activity.packageName != TARGET_PKG) return
-                    applyEdgeToEdge(activity)
-                    val decor = activity.window?.decorView ?: return
-                    decor.post {
-                        Md3eViewStyler.styleTree(decor, modulePath)
-                    }
+                    scheduleStyling(activity)
                 }
             },
         )
@@ -108,24 +104,9 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
 
     private fun registerActivityCallbacks(app: Application) {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                applyEdgeToEdge(activity)
-                var pending = false
-                activity.window?.decorView?.viewTreeObserver?.addOnGlobalLayoutListener {
-                    if (pending) return@addOnGlobalLayoutListener
-                    val decor = activity.window?.decorView ?: return@addOnGlobalLayoutListener
-                    pending = true
-                    decor.postDelayed({
-                        pending = false
-                        Md3eViewStyler.styleTree(decor, modulePath)
-                    }, 60L)
-                }
-            }
-
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}
-            override fun onActivityResumed(activity: Activity) {
-                applyEdgeToEdge(activity)
-            }
+            override fun onActivityResumed(activity: Activity) = scheduleStyling(activity)
 
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivityStopped(activity: Activity) {}
@@ -134,10 +115,41 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
         })
     }
 
-    private fun applyEdgeToEdge(activity: Activity) {
+    // FloatingSearchActivity has no decor yet during dispatchActivityCreated.
+    // Post to the resumed window and use the attached view's own controller.
+    private fun scheduleStyling(activity: Activity) {
+        val decor = activity.window?.peekDecorView() ?: return
+        if (decor.getTag(0x7F7E0020) == true) return
+        decor.setTag(0x7F7E0020, true)
+        decor.post {
+            decor.setTag(0x7F7E0020, null)
+            if (!decor.isAttachedToWindow || activity.isDestroyed || activity.isFinishing ||
+                decor !== activity.window?.peekDecorView()) return@post
+            applyEdgeToEdge(activity, decor)
+            Md3eViewStyler.styleTree(decor, modulePath)
+            if (decor.getTag(0x7F7E0021) != true) {
+                decor.setTag(0x7F7E0021, true)
+                var pending = false
+                decor.viewTreeObserver.addOnGlobalLayoutListener {
+                    if (pending) return@addOnGlobalLayoutListener
+                    pending = true
+                    decor.postDelayed({
+                        pending = false
+                        if (decor.isAttachedToWindow && !activity.isDestroyed) {
+                            Md3eViewStyler.styleTree(decor, modulePath)
+                        }
+                    }, 60L)
+                }
+            }
+        }
+    }
+
+    private fun applyEdgeToEdge(activity: Activity, decor: View) {
         val window = activity.window ?: return
         val p = FluxPalette.resolve(activity)
-        window.setBackgroundDrawable(ColorDrawable(p.background))
+        if (!activity.javaClass.name.endsWith(".FloatingSearchActivity")) {
+            window.setBackgroundDrawable(ColorDrawable(p.background))
+        }
         // Keep FotMob's own edge-to-edge/inset policy intact. Color the system
         // bars to match the corresponding Flux surfaces without changing how
         // the host lays out its content behind them.
@@ -150,7 +162,7 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
             window.isStatusBarContrastEnforced = false
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            val controller = window.insetsController
+            val controller = decor.windowInsetsController
             if (controller != null) {
                 val flags = if (p.isDark) {
                     0

@@ -44,6 +44,7 @@ object Md3eViewStyler {
     fun styleTree(root: View, modulePath: String) {
         val p = FluxPalette.resolve(root.context)
         walk(root, p, modulePath, MatchPage.detect(root), depth = 0)
+        CalendarStyler.install(root, p)
     }
 
     private fun walk(view: View, p: FluxPalette, modulePath: String, match: Boolean, depth: Int) {
@@ -76,15 +77,19 @@ object Md3eViewStyler {
 
         if (view is ViewGroup) stylePageSurface(view, p, dp)
         when {
+            view is TextView && isResourceName(view, "button_today") -> {
+                styleToolbarPill(view, p, dp, today = true)
+                return
+            }
             view is TextView && isResourceName(view, "fab_today") -> {
-                styleTextAction(view, p, dp, today = true)
+                styleTodayShortcut(view, p, dp)
                 return
             }
             view is TextView && isInsideToolbar(view) && (isResourceName(view, "button_follow") ||
                 (view.parent as? View)?.let { isResourceName(it, "menu_button_follow") } == true ||
                 (isDirectChildOfActionMenu(view) && view.text.isNotBlank()) ||
                 view.text.toString().equals("Following", true) || view.text.toString().equals("Follow", true)) -> {
-                styleTextAction(view, p, dp, today = false)
+                styleToolbarPill(view, p, dp, today = false)
                 return
             }
 
@@ -372,6 +377,10 @@ object Md3eViewStyler {
     private fun styleSegmentedTabLayout(tabLayout: ViewGroup, p: FluxPalette, dp: (Float) -> Float, match: Boolean) {
         val strip = tabLayout.getChildAt(0) as? LinearLayout ?: return
         val compact = isResourceName(tabLayout, "tabLayoutTableSelection")
+        val appBar = tabLayout.parent as? ViewGroup
+        val startAligned = match || (appBar != null && (0 until appBar.childCount).any {
+            isResourceName(appBar.getChildAt(it), "toolbar_actionbar_news")
+        })
         val states = arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf())
         if (tabLayout.getTag(TAG_TAB_STYLE_HOOK) != true) {
             tabLayout.setTag(TAG_TAB_STYLE_HOOK, true)
@@ -380,8 +389,8 @@ object Md3eViewStyler {
             trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
             trySetColorStateList(tabLayout, "setTabTextColors",
                 ColorStateList(states, intArrayOf(p.onPrimary, p.onSurfaceVariant)))
-            if (compact || match) {
-                // Keep natural tab widths and start at the leading edge on match pages.
+            if (compact || startAligned) {
+                // Keep natural tab widths and start at the leading edge on match and News pages.
                 trySetInt(tabLayout, "setTabMode", 0)
                 trySetInt(tabLayout, "setTabGravity", 2)
             }
@@ -406,7 +415,7 @@ object Md3eViewStyler {
             tabLayout.isHorizontalScrollBarEnabled = false
             tabLayout.overScrollMode = View.OVER_SCROLL_NEVER
             strip.setPadding(0, 0, 0, 0)
-            strip.gravity = if (match) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+            strip.gravity = if (startAligned) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
             // FotMob reassigns colors when a pager binds or changes selection.
             // Read the same selected flag that drives the background selector.
             tabLayout.beforeDrawWhileAttached {
@@ -484,9 +493,58 @@ object Md3eViewStyler {
         }
     }
 
-    private fun styleTextAction(button: TextView, p: FluxPalette, dp: (Float) -> Float, today: Boolean) {
+    private fun styleToolbarPill(button: TextView, p: FluxPalette, dp: (Float) -> Float, today: Boolean) {
         val fill = if (today) p.primary else p.secondaryContainer
         val ink = if (today) p.onPrimary else p.onSecondaryContainer
+        val target = dp(48f).toInt()
+        val inset = dp(4f).toInt()
+        val host = button.parent as? ViewGroup
+        // FotMob wraps Following in a compact action view. Let the wrapper
+        // accommodate the full touch target without adding a second inset.
+        if (host != null && !isDirectChildOfActionMenu(button) && host.childCount == 1 &&
+            isInsideToolbar(button)) {
+            host.setPadding(0, 0, 0, 0)
+            host.minimumHeight = target
+            host.layoutParams = host.layoutParams.apply {
+                height = target
+                width = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+        }
+        button.layoutParams = button.layoutParams.apply {
+            height = target
+            width = ViewGroup.LayoutParams.WRAP_CONTENT
+            if (this is ViewGroup.MarginLayoutParams) {
+                topMargin = 0
+                bottomMargin = 0
+            }
+        }
+        button.minimumWidth = dp(if (today) 84f else 104f).toInt()
+        button.minimumHeight = target
+        button.gravity = Gravity.CENTER
+        button.includeFontPadding = false
+        button.setSingleLine()
+        val shape = GradientDrawable().apply {
+            cornerRadius = dp(24f)
+            setColor(fill)
+        }
+        val pill = InsetDrawable(RippleDrawable(ColorStateList.valueOf(p.ripple), shape, null),
+            0, inset, 0, inset)
+        val pad = dp(18f).toInt()
+        fun sync() {
+            if (button.background !== pill) {
+                button.backgroundTintList = null
+                button.background = pill
+                button.setPaddingRelative(pad, 0, pad, 0)
+            }
+            if (button.currentTextColor != ink) button.setTextColor(ink)
+        }
+        sync()
+        button.beforeDrawWhileAttached { sync() }
+    }
+
+    private fun styleTodayShortcut(button: TextView, p: FluxPalette, dp: (Float) -> Float) {
+        val fill = p.primary
+        val ink = p.onPrimary
         val tint = ColorStateList.valueOf(fill)
         val iconTint = ColorStateList.valueOf(ink)
         button.gravity = Gravity.CENTER
@@ -494,14 +552,6 @@ object Md3eViewStyler {
         button.setSingleLine()
         button.minimumHeight = dp(40f).toInt()
         button.minimumWidth = dp(80f).toInt()
-        if (!today) {
-            button.layoutParams = button.layoutParams.apply {
-                height = dp(40f).toInt()
-                width = ViewGroup.LayoutParams.WRAP_CONTENT
-            }
-            trySetInt(button, "setInsetTop", 0)
-            trySetInt(button, "setInsetBottom", 0)
-        }
         val pad = dp(16f).toInt()
         button.setPaddingRelative(pad, 0, pad, 0)
         trySetInt(button, "setCornerRadius", dp(24f).toInt())

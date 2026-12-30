@@ -287,8 +287,12 @@ object NavBarStyler {
             if (active !== previous || active.background !== pill) {
                 if (previous?.background === pill) previous?.background = null
                 active.background = pill
-                if (selectedId != View.NO_ID && selectedId != activeId) pill.expandToGeometry()
-                else pill.snapToGeometry()
+                if (selectedId != View.NO_ID && selectedId != activeId) {
+                    pill.expandToGeometry()
+                    if (nav.hasWindowFocus()) {
+                        nav.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                } else pill.snapToGeometry()
                 selectedId = activeId
                 previous = active
             }
