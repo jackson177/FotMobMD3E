@@ -100,6 +100,7 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
 
         // 4. Hook Jetpack Compose Material3 ColorScheme factories (guarded against R8)
         ComposeHook.install(lpparam.classLoader) { currentApp }
+        NotificationBadge.install { currentApp }
     }
 
     private fun registerActivityCallbacks(app: Application) {

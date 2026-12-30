@@ -26,6 +26,7 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- Standard FotMob notifications use the regular Expressive Icons 32 v11 FotMob foreground for the generic status logo and a wallpaper-tinted monochrome badge in the free large-icon slot. Android controls the status tint and may repeat the small icon in the shade. Existing large images, event-specific small icons and custom layouts are preserved.
 - Group news stories, league entries, settings and notification preferences into connected cards. Section headers and carousels stay separate.
 - Use 26dp crests and 14sp team names in fixture rows. Inset the media icons further on the last row of each section.
 - Use Flux Phone Recents geometry across full-width match, search, More and Following segments. Outer corners are 27dp, inner joins are 4dp, and the gutter is 14dp. Each row reserves 76dp for content plus one 3dp gap, and can grow for wrapped text.
