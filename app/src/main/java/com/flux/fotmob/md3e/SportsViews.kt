@@ -1,6 +1,5 @@
 package com.flux.fotmob.md3e
 
-import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
@@ -153,7 +152,6 @@ internal object SportsViews {
         val original = score.background
         val ink = score.textColors
         val active = score.shape(p.primary, 16)
-        val track = box.shape(p.primary, 4)
         val pad = score.paddingStart
         val end = score.paddingEnd
         val top = score.paddingTop
@@ -161,14 +159,11 @@ internal object SportsViews {
         var oldTime: String? = null
         var oldStatus: String? = null
         var wasLive = false
-        var lastWidth = 0
-        var animator: ValueAnimator? = null
         box.beforeDrawWhileAttached {
             val time = clock?.takeIf { it.visibility == View.VISIBLE }?.text?.toString().orEmpty()
             val state = if (status.visibility == View.VISIBLE) status.text.toString() else ""
-            if (box.width == lastWidth && time == oldTime && state == oldStatus && (!wasLive ||
+            if (time == oldTime && state == oldStatus && (!wasLive ||
                 (score.background === active && score.currentTextColor == p.onPrimary))) return@beforeDrawWhileAttached
-            lastWidth = box.width
             oldTime = time
             oldStatus = state
             // Only the dedicated clock may be a bare number. Ignore kickoff times and scores.
@@ -186,18 +181,6 @@ internal object SportsViews {
                 if (score.currentTextColor == p.onPrimary) score.setTextColor(ink)
             }
             wasLive = isLive
-            animator?.cancel()
-            box.overlay.remove(track)
-            if (elapsed == null) return@beforeDrawWhileAttached
-            box.overlay.add(track)
-            val fraction = elapsed / (if (elapsed > 90) 120f else 90f)
-            animator = ValueAnimator.ofFloat(0f, fraction.coerceAtMost(1f)).apply {
-                duration = 360
-                addUpdateListener {
-                    track.setBounds(0, box.height - box.px(2), (box.width * (it.animatedValue as Float)).toInt(), box.height)
-                }
-                start()
-            }
         }
     }
 

@@ -147,7 +147,9 @@ object Md3eViewStyler {
                     SportsRows.install(view, p)
                 }
             }
-            cls.contains("SwipeRefreshLayout") -> {
+            view is ViewGroup && (cls.contains("SwipeRefreshLayout") ||
+                cls.startsWith("androidx.swiperefreshlayout.widget.")) -> {
+                ExpressiveRefresh.install(view, p)
                 view.setBackgroundColor(p.background)
             }
 
