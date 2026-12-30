@@ -1,4 +1,4 @@
-# FotMob MD3E (LSPosed Module)
+# FotMob MD3E 1.6.3 (LSPosed Module)
 
 LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on `246.18987.20261214.rc`) with **Material 3 Expressive (MD3E)** styling inspired by **Flux Weather** and **Flux Files**.
 
@@ -24,6 +24,10 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - `Chip` / `MaterialButton` / `FloatingActionButton` / `Switch` → pill shapes, dynamic colors, press-scale spring animations.
   - Safe color remapping for generic dark/light surfaces and FotMob brand greens without touching team crests, photos, or cards.
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
+
+## 1.6.3 build fix
+- Fixes the Kotlin compile error in `Md3eViewStyler.kt`: clipping properties are now set only after checking that the target TabLayout is a `ViewGroup`.
+- Release metadata: versionCode 9 / versionName 1.6.3.
 
 ## Build
 1. **GitHub Actions (easiest)**: Push this folder to a GitHub repo and download `FotMobMD3E-apks` from the **Actions** tab.

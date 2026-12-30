@@ -443,11 +443,16 @@ object Md3eViewStyler {
         val verticalInset = dp(4f).toInt()
         tabLayout.background = InsetDrawable(track, sideInset, verticalInset, sideInset, verticalInset)
         tabLayout.elevation = 0f
-        tabLayout.clipToPadding = false
+        // `tabLayout` is intentionally typed as View because the module also
+        // styles FotMob's obfuscated/custom TabLayout subclasses. Only ViewGroup
+        // exposes clipping controls, so guard the assignments with a safe cast.
+        if (tabLayout is ViewGroup) {
+            tabLayout.clipToPadding = false
+            tabLayout.clipChildren = false
+        }
         val inner = dp(3f).toInt()
         tabLayout.setPadding(sideInset + inner, inner, sideInset + inner, inner)
         tabLayout.minimumHeight = dp(50f).toInt()
-        if (tabLayout is ViewGroup) tabLayout.clipChildren = false
 
         // Tab callbacks refresh immediately after a selection change. The module's
         // normal layout walk also refreshes after FotMob lazily adds date tabs.
