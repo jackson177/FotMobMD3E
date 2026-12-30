@@ -20,6 +20,17 @@ internal class FluxGlyph(
         style = Paint.Style.STROKE
     }
 
+    private var filled = false
+    private var detailColor = color
+
+    fun setNavigationState(selected: Boolean, color: Int, container: Int) {
+        if (filled == selected && pen.color == color && detailColor == container) return
+        filled = selected
+        detailColor = container
+        pen.color = color
+        invalidateSelf()
+    }
+
     override fun getIntrinsicWidth() = size
     override fun getIntrinsicHeight() = size
 
@@ -27,9 +38,16 @@ internal class FluxGlyph(
         canvas.save()
         canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
         canvas.scale(bounds.width() / 24f, bounds.height() / 24f)
+        val ink = pen.color
+        pen.style = Paint.Style.STROKE
         when (icon) {
             ActionIcon.MATCHES -> {
+                if (filled) pen.style = Paint.Style.FILL_AND_STROKE
                 canvas.drawRoundRect(2f, 4.5f, 22f, 19.5f, 2.5f, 2.5f, pen)
+                if (filled) {
+                    pen.style = Paint.Style.STROKE
+                    pen.color = detailColor
+                }
                 canvas.drawCircle(12f, 12f, 3f, pen)
                 canvas.drawLine(12f, 5f, 12f, 9f, pen)
                 canvas.drawLine(12f, 15f, 12f, 19f, pen)
@@ -37,7 +55,12 @@ internal class FluxGlyph(
                 canvas.drawLine(19f, 10f, 19f, 14f, pen)
             }
             ActionIcon.NEWS -> {
+                if (filled) pen.style = Paint.Style.FILL_AND_STROKE
                 canvas.drawRoundRect(3f, 3f, 21f, 21f, 3f, 3f, pen)
+                if (filled) {
+                    pen.style = Paint.Style.STROKE
+                    pen.color = detailColor
+                }
                 canvas.drawLine(13f, 8f, 17f, 8f, pen)
                 canvas.drawLine(13f, 12f, 17f, 12f, pen)
                 canvas.drawLine(7f, 16f, 17f, 16f, pen)
@@ -46,6 +69,13 @@ internal class FluxGlyph(
                 pen.style = Paint.Style.STROKE
             }
             ActionIcon.LEAGUES -> {
+                if (filled) {
+                    pen.style = Paint.Style.FILL
+                    canvas.drawRect(6f, 3f, 18f, 9f, pen)
+                    canvas.drawArc(6f, 3f, 18f, 15f, 0f, 180f, true, pen)
+                    canvas.drawRoundRect(8f, 19f, 16f, 21f, 1f, 1f, pen)
+                    pen.style = Paint.Style.STROKE
+                }
                 canvas.drawLine(6f, 3f, 18f, 3f, pen)
                 canvas.drawLine(6f, 3f, 6f, 9f, pen)
                 canvas.drawLine(18f, 3f, 18f, 9f, pen)
@@ -75,13 +105,8 @@ internal class FluxGlyph(
                 for (y in 5..19 step 7) canvas.drawCircle(12f, y.toFloat(), 2f, pen)
             }
         }
+        pen.color = ink
         canvas.restore()
-    }
-
-    fun updateColor(color: Int) {
-        if (pen.color == color) return
-        pen.color = color
-        invalidateSelf()
     }
 
     override fun setAlpha(alpha: Int) {

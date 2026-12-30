@@ -74,7 +74,20 @@ object Md3eViewStyler {
         if (view.getTag(TAG_KEY) == TAG_DONE) return
         view.setTag(TAG_KEY, TAG_DONE)
 
+        if (view is ViewGroup) stylePageSurface(view, p, dp)
         when {
+            view is TextView && isResourceName(view, "fab_today") -> {
+                styleTextAction(view, p, dp, today = true)
+                return
+            }
+            view is TextView && isInsideToolbar(view) && (isResourceName(view, "button_follow") ||
+                (view.parent as? View)?.let { isResourceName(it, "menu_button_follow") } == true ||
+                (isDirectChildOfActionMenu(view) && view.text.isNotBlank()) ||
+                view.text.toString().equals("Following", true) || view.text.toString().equals("Follow", true)) -> {
+                styleTextAction(view, p, dp, today = false)
+                return
+            }
+
             // 1. Cards (MaterialCardView / CardView) -> expressive 24dp corners, tonal surfaceContainer, 0 elevation
             cls.contains("CardView") -> {
                 trySetFloat(view, "setRadius", dp(24f))
@@ -98,8 +111,8 @@ object Md3eViewStyler {
                 styleLiveButton(view, dp)
             }
             cls.contains("ActionMenuItemView") || cls.contains("OverflowMenuButton") || isDirectChildOfActionMenu(view) -> {
-                if (!isResourceName(view, "menu_show_ongoing") &&
-                    !(view is ViewGroup && view.findViewById<View>(view.hostId("button_live")) != null)) {
+                // Custom action containers supply their own geometry and touch targets.
+                if (view !is ViewGroup && !isResourceName(view, "menu_show_ongoing")) {
                     styleToolbarCircleIcon(view, p, dp)
                 }
             }
@@ -121,6 +134,7 @@ object Md3eViewStyler {
 
             // 6. FloatingActionButton -> MD3E rounded squircle container in primaryContainer
             cls.contains("FloatingActionButton") -> {
+                if (view is TextView) view.setTextColor(p.onPrimaryContainer)
                 view.backgroundTintList = ColorStateList.valueOf(p.primaryContainer)
                 trySetColorStateList(view, "setImageTintList", ColorStateList.valueOf(p.onPrimaryContainer))
                 attachPressScale(view, 0.94f)
@@ -354,17 +368,27 @@ object Md3eViewStyler {
     }
 
     private fun styleSegmentedTabLayout(tabLayout: ViewGroup, p: FluxPalette, dp: (Float) -> Float) {
+        val strip = tabLayout.getChildAt(0) as? LinearLayout ?: return
+        val compact = isResourceName(tabLayout, "tabLayoutTableSelection")
+        val states = arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf())
         if (tabLayout.getTag(TAG_TAB_STYLE_HOOK) != true) {
             tabLayout.setTag(TAG_TAB_STYLE_HOOK, true)
             trySetInt(tabLayout, "setSelectedTabIndicatorHeight", 0)
             trySetInt(tabLayout, "setSelectedTabIndicatorColor", Color.TRANSPARENT)
             trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
-            val side = dp(16f).toInt()
+            trySetColorStateList(tabLayout, "setTabTextColors",
+                ColorStateList(states, intArrayOf(p.onPrimary, p.onSurfaceVariant)))
+            if (compact) {
+                // Short / Full / Form already sit inside a horizontal scrolling host.
+                trySetInt(tabLayout, "setTabMode", 0)
+                trySetInt(tabLayout, "setTabGravity", 2)
+            }
+            val side = if (compact) 0 else dp(16f).toInt()
             val edge = dp(4f).toInt()
             val inner = dp(3f).toInt()
             val track = GradientDrawable().apply {
                 setColor(p.surfaceContainerLow)
-                cornerRadius = dp(26f)
+                cornerRadius = dp(32f)
             }
             tabLayout.background = InsetDrawable(track, side, edge, side, edge)
             tabLayout.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
@@ -372,43 +396,121 @@ object Md3eViewStyler {
             tabLayout.clipChildren = true
             tabLayout.clipToPadding = true
             tabLayout.setPadding(side + inner, edge + inner, side + inner, edge + inner)
-            tabLayout.minimumHeight = dp(50f).toInt()
+            val extra = (tabLayout.resources.configuration.fontScale - 1f).coerceAtLeast(0f)
+            val height = dp((if (compact) 50f else 54f) + 18f * extra).toInt()
+            tabLayout.minimumHeight = height
+            tabLayout.layoutParams = tabLayout.layoutParams.apply { this.height = height }
             tabLayout.elevation = 0f
             tabLayout.isHorizontalScrollBarEnabled = false
             tabLayout.overScrollMode = View.OVER_SCROLL_NEVER
-        }
-
-        val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
-        val states = arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf())
-        val colors = ColorStateList(states, intArrayOf(p.onPrimary, p.onSurfaceVariant))
-        fun styleLabel(view: View) {
-            view.isDuplicateParentStateEnabled = true
-            if (view is TextView) {
-                view.setTextColor(colors)
-                view.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                view.setSingleLine()
-            } else if (view is ViewGroup) {
-                for (i in 0 until view.childCount) styleLabel(view.getChildAt(i))
+            strip.setPadding(0, 0, 0, 0)
+            strip.gravity = Gravity.CENTER
+            // FotMob reassigns colors when a pager binds or changes selection.
+            // Read the same selected flag that drives the background selector.
+            tabLayout.beforeDrawWhileAttached {
+                for (i in 0 until strip.childCount) {
+                    val tab = strip.getChildAt(i)
+                    if (tab.right < tabLayout.scrollX || tab.left > tabLayout.scrollX + tabLayout.width) continue
+                    syncTabLabel(tab, if (tab.isSelected) p.onPrimary else p.onSurfaceVariant)
+                }
             }
         }
         for (i in 0 until strip.childCount) {
             val tab = strip.getChildAt(i)
             if (tab.getTag(TAG_TAB_STYLE_HOOK) === tab.background && tab.background != null) continue
-            // Use TabView's own selected state. No separate scroll animator, delayed
-            // selection callback or font width change competing with the pager.
             val selector = android.graphics.drawable.StateListDrawable().apply {
                 addState(states[0], GradientDrawable().apply {
                     setColor(p.primary)
-                    cornerRadius = dp(24f)
+                    cornerRadius = dp(32f)
                 })
                 addState(states[1], ColorDrawable(Color.TRANSPARENT))
             }
             tab.background = selector
             tab.setTag(TAG_TAB_STYLE_HOOK, selector)
-            if (tab is ViewGroup) {
-                for (j in 0 until tab.childCount) styleLabel(tab.getChildAt(j))
-            } else if (tab is TextView) tab.setTextColor(colors)
+            val horizontal = dp(if (compact) 10f else 12f).toInt()
+            tab.setPadding(horizontal, 0, horizontal, 0)
+            if (tab is LinearLayout) tab.gravity = Gravity.CENTER
+            if (compact) tab.minimumWidth = dp(60f).toInt()
+            syncTabLabel(tab, if (tab.isSelected) p.onPrimary else p.onSurfaceVariant)
         }
+    }
+
+    private fun syncTabLabel(view: View, ink: Int) {
+        if (view is TextView) {
+            if (view.currentTextColor != ink) view.setTextColor(ink)
+            if (view.getTag(TAG_TAB_STYLE_HOOK) == null) {
+                view.setTag(TAG_TAB_STYLE_HOOK, true)
+                view.gravity = Gravity.CENTER
+                view.includeFontPadding = false
+                view.setSingleLine()
+            }
+            val text = view.text as? android.text.Spanned ?: return
+            val spanType = android.text.style.ForegroundColorSpan::class.java
+            if (text.nextSpanTransition(-1, text.length, spanType) >= text.length) return
+            val clean = android.text.SpannableString(text)
+            for (span in clean.getSpans(0, clean.length, spanType)) clean.removeSpan(span)
+            view.text = clean
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) syncTabLabel(view.getChildAt(i), ink)
+        }
+    }
+
+    private fun stylePageSurface(view: ViewGroup, p: FluxPalette, dp: (Float) -> Float) {
+        val solid = view.background as? ColorDrawable
+        if (solid != null && !view.isClickable && !view.javaClass.name.contains("CardView")) {
+            val color = solid.color
+            if ((p.isDark && color == Color.BLACK) || (!p.isDark && color == Color.WHITE)) {
+                view.setBackgroundColor(p.background)
+            }
+        }
+        if (view.childCount == 3 && isResourceName(view.getChildAt(0), "imageView_logo") &&
+            isResourceName(view.getChildAt(1), "textView_title") &&
+            isResourceName(view.getChildAt(2), "button_dots_menu")) {
+            // news_header.xml is recycled for Trending and other feed sections.
+            view.setBackgroundColor(p.surface)
+            (view.getChildAt(1) as? TextView)?.setTextColor(p.onSurface)
+        }
+        if (isResourceName(view, "spinner_background")) view.setBackgroundColor(p.surface)
+        if (isResourceName(view, "spinner_season")) {
+            view.background = GradientDrawable().apply {
+                cornerRadius = dp(20f)
+                setColor(p.surfaceContainerHigh)
+            }
+            val pad = dp(10f).toInt()
+            view.setPadding(pad, 0, pad, 0)
+            view.minimumHeight = dp(40f).toInt()
+        }
+    }
+
+    private fun styleTextAction(button: TextView, p: FluxPalette, dp: (Float) -> Float, today: Boolean) {
+        val fill = if (today) p.primary else p.secondaryContainer
+        val ink = if (today) p.onPrimary else p.onSecondaryContainer
+        val tint = ColorStateList.valueOf(fill)
+        val iconTint = ColorStateList.valueOf(ink)
+        button.gravity = Gravity.CENTER
+        button.includeFontPadding = false
+        button.setSingleLine()
+        button.minimumHeight = dp(40f).toInt()
+        button.minimumWidth = dp(80f).toInt()
+        if (!today) {
+            button.layoutParams = button.layoutParams.apply {
+                height = dp(40f).toInt()
+                width = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            trySetInt(button, "setInsetTop", 0)
+            trySetInt(button, "setInsetBottom", 0)
+        }
+        val pad = dp(16f).toInt()
+        button.setPaddingRelative(pad, 0, pad, 0)
+        trySetInt(button, "setCornerRadius", dp(24f).toInt())
+        trySetColorStateList(button, "setIconTint", iconTint)
+        trySetColorStateList(button, "setRippleColor", ColorStateList.valueOf(p.ripple))
+        fun colors() {
+            if (button.backgroundTintList?.defaultColor != fill) button.backgroundTintList = tint
+            if (button.currentTextColor != ink) button.setTextColor(ink)
+        }
+        colors()
+        button.beforeDrawWhileAttached { colors() }
     }
 
     /**
@@ -417,12 +519,22 @@ object Md3eViewStyler {
      * after moving it out of the 4-tab bottom navigation bar.
      */
     private fun isMoreScreenContainer(view: ViewGroup): Boolean {
-        val name = view.id.takeIf { it != View.NO_ID }?.let {
-            try { view.resources.getResourceEntryName(it).lowercase() } catch (_: Throwable) { "" }
-        } ?: ""
-        return view is LinearLayout &&
-            view.orientation == LinearLayout.VERTICAL &&
-            (name.contains("more_menu") || name.contains("more_list") || name.contains("settings_container"))
+        // fragment_more.xml uses a generic linearLayout inside a ScrollView.
+        // Check its direct children so other screens with the same ID are untouched.
+        if (view !is LinearLayout || view.orientation != LinearLayout.VERTICAL ||
+            view.parent !is android.widget.ScrollView) return false
+        val lineup = view.hostId("layout_lineupBuilder")
+        val settings = view.hostId("layout_settings")
+        if (lineup == View.NO_ID || settings == View.NO_ID) return false
+        var hasLineup = false
+        var hasSettings = false
+        for (i in 0 until view.childCount) {
+            when (view.getChildAt(i).id) {
+                lineup -> hasLineup = true
+                settings -> hasSettings = true
+            }
+        }
+        return hasLineup && hasSettings
     }
 
     private fun maybeInjectFollowingCard(container: ViewGroup, p: FluxPalette, dp: (Float) -> Float) {
@@ -471,7 +583,7 @@ object Md3eViewStyler {
                 shape = GradientDrawable.OVAL
                 setColor(p.secondaryContainer)
             }
-            if (starResId != 0) setImageResource(starResId)
+            setImageResource(if (starResId != 0) starResId else android.R.drawable.btn_star_big_on)
             imageTintList = ColorStateList.valueOf(p.onSecondaryContainer)
         }
 
