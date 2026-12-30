@@ -255,7 +255,13 @@ object NavBarStyler {
                 if (glyph != null && icon.drawable !is FluxGlyph) {
                     icon.setImageDrawable(FluxGlyph(glyph, (24 * density).toInt(), tint))
                 }
-                if (icon.imageTintList?.defaultColor != tint) icon.imageTintList = ColorStateList.valueOf(tint)
+                // Canvas glyphs own their paint. The native More selector uses image tint.
+                val drawnIcon = icon.drawable as? FluxGlyph
+                if (drawnIcon != null) {
+                    drawnIcon.updateColor(tint)
+                } else if (icon.imageTintList?.defaultColor != tint || icon.imageTintList?.isStateful == true) {
+                    icon.imageTintList = ColorStateList.valueOf(tint)
+                }
                 if (selected) {
                     active = box
                     activeId = item.id

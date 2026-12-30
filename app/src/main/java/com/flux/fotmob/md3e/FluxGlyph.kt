@@ -78,6 +78,12 @@ internal class FluxGlyph(
         canvas.restore()
     }
 
+    fun updateColor(color: Int) {
+        if (pen.color == color) return
+        pen.color = color
+        invalidateSelf()
+    }
+
     override fun setAlpha(alpha: Int) {
         pen.alpha = alpha
         invalidateSelf()
