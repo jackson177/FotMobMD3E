@@ -19,8 +19,6 @@ import android.widget.TextView
 /** Keep FotMob's field, editor actions, voice prompt and RecyclerView adapter intact. */
 internal object SearchStyler {
     private const val INSTALLED = 0x7F7E0030
-    private const val SEGMENT = 0x7F7E0031
-    private const val FILL = 0x7F7E0032
 
     fun install(container: ViewGroup, p: FluxPalette) {
         if (container.getTag(INSTALLED) == true) return
@@ -105,40 +103,36 @@ internal object SearchStyler {
         results.setBackgroundColor(Color.TRANSPARENT)
         results.setPadding(0, dp(9), 0, dp(6))
         results.clipToPadding = true
-        styleResults(results, p, ::dp)
+        styleResults(results, p)
     }
 
-    private fun styleResults(list: ViewGroup, p: FluxPalette, dp: (Int) -> Int) {
+    private fun styleResults(list: ViewGroup, p: FluxPalette) {
         val result = list.hostId("layout_resultAndTime")
         val follow = list.hostId("button_follow")
         val title = list.hostId("textView")
+        val avatar = list.hostId("imageView")
         val home = list.hostId("textView_teamNameHome")
         val away = list.hostId("textView_teamNameAway")
         val score = list.hostId("textView_result")
         val time = list.hostId("textView_dateAndTime")
-        val gap = dp(1)
-        val outer = dp(22).toFloat()
-        val join = dp(4).toFloat()
+        val segments = FluxSegments(list, p)
         fun segment(row: View, first: Boolean, last: Boolean) {
-            val key = (if (first) 1 else 0) + (if (last) 2 else 0)
-            if (row.getTag(SEGMENT) == key && row.background === row.getTag(FILL)) return
-            val top = if (first) outer else join
-            val bottom = if (last) outer else join
-            val shape = GradientDrawable().apply {
-                setColor(p.surfaceContainer)
-                cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
-            }
-            val bg = InsetDrawable(shape, 0, gap, 0, gap)
-            val start = row.paddingStart
-            val end = row.paddingEnd
-            val above = row.paddingTop
-            val below = row.paddingBottom
-            row.background = bg
-            row.setPaddingRelative(start, above, end, below)
-            row.setTag(SEGMENT, key)
-            row.setTag(FILL, bg)
+            if (!segments.bind(row, first, last)) return
             fun text(id: Int, ink: Int) {
                 (row.findViewById<View>(id) as? TextView)?.setTextColor(ink)
+            }
+            val icon = row.findViewById<View>(avatar) as? ImageView
+            val params = icon?.layoutParams as? LinearLayout.LayoutParams
+            if (icon != null && params != null && row.findViewById<View>(follow) != null) {
+                params.width = segments.avatar
+                params.height = segments.avatar
+                params.marginStart = segments.edge
+                params.marginEnd = segments.edge
+                icon.layoutParams = params
+                (row.findViewById<View>(title) as? TextView)?.apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                }
             }
             text(title, p.onSurface)
             text(home, p.onSurface)

@@ -36,8 +36,6 @@ object Md3eViewStyler {
     private const val TAG_DONE = 1
     private const val TAG_FOLLOWING_ROW = "flux_md3e_following_row"
     private const val TAG_MATCH_GROUP_HOOK = 0x7F7E0003
-    private const val TAG_MATCH_GROUP_POSITION = 0x7F7E0004
-    private const val TAG_MATCH_BACKGROUND = 0x7F7E0005
     private const val TAG_TAB_STYLE_HOOK = 0x7F7E0006
     private val PRESS_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
 
@@ -271,33 +269,10 @@ object Md3eViewStyler {
         val matchId = recycler.hostId("layout_match")
         val headerId = recycler.hostId("header")
         val sepId = recycler.hostId("sep")
-        val outer = dp(20f)
-        val inner = dp(4f)
-        val gap = dp(1f).toInt()
-
-        fun segment(surface: View, first: Boolean, last: Boolean) {
-            val position = (if (first) 1 else 0) + (if (last) 2 else 0)
-            // FotMob replaces backgrounds on bind, even if the row position hasn't changed.
-            if (surface.getTag(TAG_MATCH_GROUP_POSITION) == position &&
-                surface.background === surface.getTag(TAG_MATCH_BACKGROUND)) return
-            val top = if (first) outer else inner
-            val bottom = if (last) outer else inner
-            val corners = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
-            fun shape(color: Int) = GradientDrawable().apply {
-                setColor(color)
-                cornerRadii = corners
-            }
-            val ripple = RippleDrawable(ColorStateList.valueOf(p.ripple), shape(p.surfaceContainer), shape(Color.WHITE))
-            val drawable = InsetDrawable(ripple, 0, gap, 0, gap)
-            val left = surface.paddingLeft
-            val right = surface.paddingRight
-            val above = surface.paddingTop
-            val below = surface.paddingBottom
-            surface.background = drawable
-            surface.setPadding(left, above, right, below)
-            surface.setTag(TAG_MATCH_GROUP_POSITION, position)
-            surface.setTag(TAG_MATCH_BACKGROUND, drawable)
-        }
+        val segments = FluxSegments(recycler, p)
+        val leagueId = recycler.hostId("leagueContent")
+        val titleId = recycler.hostId("textView_name")
+        val inset = recycler.paddingStart
 
         // Check attached rows only. Don't depend on a named RecyclerView listener
         // surviving R8 or touch the surfaces of nested lists in pager pages.
@@ -309,7 +284,21 @@ object Md3eViewStyler {
                 if (row.visibility == View.GONE) continue
                 var surface: View? = null
                 var header = false
-                if (row is LinearLayout) {
+                if (leagueId != View.NO_ID && row.id == leagueId) {
+                    segments.align(row, inset)
+                    if (row.getTag(TAG_MATCH_GROUP_HOOK) != true) {
+                        row.setTag(TAG_MATCH_GROUP_HOOK, true)
+                        row.elevation = 0f
+                        row.minimumHeight = dp(48f).toInt()
+                        row.background = RippleDrawable(ColorStateList.valueOf(p.ripple), null,
+                            GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(24f) })
+                        (row.findViewById<View>(titleId) as? TextView)?.apply {
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                            setTextColor(p.onSurface)
+                            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                        }
+                    }
+                } else if (row is LinearLayout) {
                     if (rowId != View.NO_ID && row.id == rowId) {
                         surface = row.findViewById<View>(wrapperId)
                         header = row.getChildAt(0)?.let { it !== surface && it.visibility == View.VISIBLE } == true
@@ -318,13 +307,22 @@ object Md3eViewStyler {
                         row.getChildAt(2).id == sepId) {
                         surface = row.getChildAt(1)
                         header = row.getChildAt(0).visibility == View.VISIBLE
+                        if (row.getChildAt(2).visibility != View.GONE) row.getChildAt(2).visibility = View.GONE
+                        if (row.getTag(TAG_MATCH_GROUP_HOOK) != true) {
+                            row.setTag(TAG_MATCH_GROUP_HOOK, true)
+                            row.background = null
+                            row.elevation = 0f
+                        }
+                        val space = if (header) dp(12f).toInt() else 0
+                        if (row.paddingTop != space) row.setPadding(row.paddingLeft, space, row.paddingRight, row.paddingBottom)
                     }
                 }
-                previous?.let { segment(it, first, header || surface == null) }
+                surface?.let { segments.align(it, inset + row.paddingStart) }
+                previous?.let { segments.bind(it, first, header || surface == null, fixedHeight = true) }
                 first = previous == null || header
                 previous = surface
             }
-            previous?.let { segment(it, first, true) }
+            previous?.let { segments.bind(it, first, true, fixedHeight = true) }
         }
     }
 
@@ -632,8 +630,8 @@ object Md3eViewStyler {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            val padH = dp(16f).toInt()
-            val padV = dp(14f).toInt()
+            val padH = dp(13f).toInt()
+            val padV = dp(11f).toInt()
             setPadding(padH, padV, padH, padV)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -645,11 +643,11 @@ object Md3eViewStyler {
         // Circular tonal star icon container
         val starResId = ctx.resources.getIdentifier("fotmob_ui_icon_android_favorites_active", "drawable", ctx.packageName)
         val iconBox = ImageView(ctx).apply {
-            val size = dp(40f).toInt()
+            val size = dp(54f).toInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 marginEnd = dp(14f).toInt()
             }
-            val pIcon = dp(9f).toInt()
+            val pIcon = dp(14f).toInt()
             setPadding(pIcon, pIcon, pIcon, pIcon)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
@@ -662,7 +660,7 @@ object Md3eViewStyler {
         val label = TextView(ctx).apply {
             text = "Following"
             setTextColor(p.onSurface)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }

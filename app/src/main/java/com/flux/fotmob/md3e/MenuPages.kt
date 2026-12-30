@@ -4,9 +4,10 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.util.TypedValue
 import android.view.View
+import android.widget.RelativeLayout
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
@@ -15,7 +16,6 @@ import android.widget.TextView
 internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette) {
     companion object {
         private const val GROUP = 0x7F7E0040
-        private const val SHAPE = 0x7F7E0041
         private const val FILL = 0x7F7E0042
         private const val CARD_BODY = 0x7F7E0043
 
@@ -32,6 +32,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
         }
     }
 
+    private val segments = FluxSegments(list, p)
     private val density = list.resources.displayMetrics.density
     private fun dp(value: Int) = (value * density + 0.5f).toInt()
     private fun name(v: View): String {
@@ -50,7 +51,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
         setColor(color)
     }
 
-    private fun surface(v: View, top: Int, bottom: Int, color: Int, gap: Int = 0) {
+    private fun surface(v: View, top: Int, bottom: Int, color: Int) {
         val start = v.paddingStart
         val end = v.paddingEnd
         val above = v.paddingTop
@@ -59,7 +60,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
         val shape = if (v.isClickable) {
             RippleDrawable(ColorStateList.valueOf(p.ripple), fill, rounded(Color.WHITE, top, bottom))
         } else fill
-        v.background = if (gap == 0) shape else InsetDrawable(shape, 0, gap, 0, gap)
+        v.background = shape
         v.setPaddingRelative(start, above, end, below)
     }
 
@@ -91,7 +92,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
             "textView_predictorSubtitle", "textView_selected_country", "textView_edit_notifications_desc")
         val scroll = list.parent as? View
         val inset = (scroll?.parent as? View)?.paddingStart ?: 0
-        val edge = (dp(16) - inset).coerceAtLeast(0)
+        val edge = (segments.edge - inset).coerceAtLeast(0)
         list.setPaddingRelative(edge, dp(8), edge, dp(20))
         list.setBackgroundColor(p.surface)
         for (i in 0 until list.childCount) {
@@ -102,8 +103,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
             row.foreground = null
             if (shortcut) continue
             if (name(row) != "layout_signIn") {
-                row.setPaddingRelative(dp(16), dp(14), dp(16), dp(14))
-                row.minimumHeight = dp(60)
+                row.setPaddingRelative(dp(13), dp(11), dp(13), dp(11))
             }
             for (j in 0 until row.childCount) {
                 val child = row.getChildAt(j)
@@ -111,14 +111,35 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
                 if (child is TextView) {
                     when {
                         id == "button_signIn" -> styleAction(child)
-                        id in subtitle -> child.setTextColor(p.onSurfaceVariant)
+                        id in subtitle -> {
+                            child.setTextColor(p.onSurfaceVariant)
+                            child.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        }
                         else -> {
                             child.setTextColor(p.onSurface)
-                            child.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                            child.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                            child.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                            val lp = child.layoutParams as? RelativeLayout.LayoutParams
+                            if (lp != null) {
+                                lp.marginStart = dp(14)
+                                if (row.childCount > 2) lp.topMargin = dp(4)
+                                child.layoutParams = lp
+                            }
                         }
                     }
-                } else if (child is ImageView && id in themedIcons) {
-                    child.imageTintList = ColorStateList.valueOf(p.primary)
+                } else if (child is ImageView) {
+                    val lp = child.layoutParams as? RelativeLayout.LayoutParams ?: continue
+                    lp.removeRule(RelativeLayout.ALIGN_TOP)
+                    lp.removeRule(RelativeLayout.ALIGN_BOTTOM)
+                    lp.addRule(RelativeLayout.CENTER_VERTICAL)
+                    lp.width = segments.avatar
+                    lp.height = segments.avatar
+                    child.layoutParams = lp
+                    child.scaleType = ImageView.ScaleType.FIT_CENTER
+                    val iconInset = dp(14)
+                    child.setPadding(iconInset, iconInset, iconInset, iconInset)
+                    child.background = rounded(if (id in themedIcons) p.secondaryContainer else p.surfaceContainerHigh, 27)
+                    if (id in themedIcons) child.imageTintList = ColorStateList.valueOf(p.onSecondaryContainer)
                 }
             }
         }
@@ -127,7 +148,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
 
     fun styleFollowing() {
         list.setBackgroundColor(p.surface)
-        val padding = maxOf(list.paddingStart, dp(12))
+        val padding = segments.edge
         list.setPaddingRelative(padding, list.paddingTop, padding, maxOf(dp(16), list.paddingBottom))
         watchSegments(more = false)
     }
@@ -209,8 +230,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
     // Hidden options must not leave a square end or a gap in the middle.
     private fun watchSegments(more: Boolean) {
         fun draw(row: View, first: Boolean, last: Boolean) {
-            val key = (if (first) 1 else 0) + (if (last) 2 else 0)
-            if (row.getTag(SHAPE) == key && row.background === row.getTag(FILL)) return
+            if (!segments.bind(row, first, last)) return
             if (more) {
                 val lp = row.layoutParams as? ViewGroup.MarginLayoutParams
                 val margin = if (first && row.getTag(GROUP) != 1) dp(12) else 0
@@ -219,9 +239,6 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
                     row.layoutParams = lp
                 }
             }
-            surface(row, if (first) 24 else 4, if (last) 24 else 4, p.surfaceContainer, dp(1))
-            row.setTag(FILL, row.background)
-            row.setTag(SHAPE, key)
         }
         list.beforeDrawWhileAttached {
             var previous: View? = null
