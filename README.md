@@ -26,6 +26,9 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- Group More shortcuts into connected sections that adapt to account state and hidden rows.
+- Style Following tabs, league rows, team and player cards, edit controls and stat chips.
+- Draw a transparent status bar over the same dynamic surface as the app header.
 - Use a Flux Phone-style search field with a dedicated search action, connected results and native history, clear and speech controls.
 - Add light system haptics for day changes, calendar picks, tab strips and grouped filter chips.
 - Style window insets after attachment so opening Search can finish creating its window.

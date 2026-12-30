@@ -148,13 +148,21 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
         val window = activity.window ?: return
         val p = FluxPalette.resolve(activity)
         if (!activity.javaClass.name.endsWith(".FloatingSearchActivity")) {
-            window.setBackgroundDrawable(ColorDrawable(p.background))
+            window.setBackgroundDrawable(ColorDrawable(p.surface))
+            // The main activity wraps its inset-aware content in a full-screen
+            // FrameLayout with a separate, theme-defined window background.
+            val column = decor.findViewById<View>(decor.hostId("linearLayout_listColumn"))
+            val root = column?.parent as? View
+            if (root != null && root.id == decor.hostId("rootView")) {
+                (root.parent as? android.widget.FrameLayout)?.setBackgroundColor(p.surface)
+                root.setBackgroundColor(p.surface)
+            }
         }
         // Keep FotMob's own edge-to-edge/inset policy intact. Color the system
         // bars to match the corresponding Flux surfaces without changing how
         // the host lays out its content behind them.
         @Suppress("DEPRECATION")
-        window.statusBarColor = p.background
+        window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.navigationBarColor = p.surfaceContainerLow
         if (Build.VERSION.SDK_INT >= 29) {

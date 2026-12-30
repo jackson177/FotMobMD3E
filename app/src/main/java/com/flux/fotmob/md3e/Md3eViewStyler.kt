@@ -110,10 +110,21 @@ object Md3eViewStyler {
                 attachPressScale(view)
             }
 
+            cls.endsWith(".CoordinatorLayout") -> {
+                if (view.background is ColorDrawable) view.setBackgroundColor(p.surface)
+                trySetInt(view, "setStatusBarBackgroundColor", Color.TRANSPARENT)
+            }
+            cls.endsWith(".CollapsingToolbarLayout") -> {
+                trySetInt(view, "setStatusBarScrimColor", p.surface)
+            }
+
             // 2. Toolbars / AppBars -> unified dynamic surface + circular icon buttons on the right
             cls.contains("AppBarLayout") || cls.endsWith(".Toolbar") || cls.endsWith(".MaterialToolbar") -> {
                 view.setBackgroundColor(p.surface)
                 view.elevation = 0f
+                if (cls.endsWith(".AppBarLayout")) {
+                    trySetInt(view, "setStatusBarForegroundColor", Color.TRANSPARENT)
+                }
                 trySetInt(view, "setTitleTextColor", p.onSurface)
                 trySetInt(view, "setSubtitleTextColor", p.onSurfaceVariant)
             }
@@ -129,7 +140,11 @@ object Md3eViewStyler {
             }
 
             view is ViewGroup && cls.contains("RecyclerView") -> {
-                installMatchGroupStyler(view, p, dp)
+                if (MenuPages.isFollowingList(view)) {
+                    MenuPages(view, p).styleFollowing()
+                } else {
+                    installMatchGroupStyler(view, p, dp)
+                }
             }
             cls.contains("SwipeRefreshLayout") -> {
                 view.setBackgroundColor(p.background)
@@ -215,6 +230,7 @@ object Md3eViewStyler {
         // 12. Inject "Following" MD3E shortcut card at the top of the More screen
         if (view is ViewGroup && isMoreScreenContainer(view)) {
             maybeInjectFollowingCard(view, p, dp)
+            MenuPages(view, p).styleMore(TAG_FOLLOWING_ROW)
         }
 
         // 14. ONLY remap FotMob brand-green accents inside backgrounds/ripples (never neutral card shades!)
@@ -385,7 +401,8 @@ object Md3eViewStyler {
         val compact = isResourceName(tabLayout, "tabLayoutTableSelection")
         val appBar = tabLayout.parent as? ViewGroup
         val startAligned = match || (appBar != null && (0 until appBar.childCount).any {
-            isResourceName(appBar.getChildAt(it), "toolbar_actionbar_news")
+            isResourceName(appBar.getChildAt(it), "toolbar_actionbar_news") ||
+                isResourceName(appBar.getChildAt(it), "toolbar_actionbar_favorites")
         })
         val states = arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf())
         if (tabLayout.getTag(TAG_TAB_STYLE_HOOK) != true) {
@@ -618,24 +635,10 @@ object Md3eViewStyler {
             val padH = dp(16f).toInt()
             val padV = dp(14f).toInt()
             setPadding(padH, padV, padH, padV)
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(p.surfaceContainer)
-                cornerRadius = dp(24f)
-            }
-            val mask = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.WHITE)
-                cornerRadius = dp(24f)
-            }
-            background = RippleDrawable(ColorStateList.valueOf(p.ripple), bg, mask)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                setMargins(dp(12f).toInt(), dp(8f).toInt(), dp(12f).toInt(), dp(8f).toInt())
-            }
-            layoutParams = lp
+            )
             setOnClickListener { NavBarStyler.openFavorites() }
         }
 
@@ -673,7 +676,6 @@ object Md3eViewStyler {
         row.addView(iconBox)
         row.addView(label)
         row.addView(chevron)
-        attachPressScale(row, 0.97f)
         container.addView(row, 0)
     }
 
