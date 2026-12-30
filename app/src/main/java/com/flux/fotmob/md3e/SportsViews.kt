@@ -78,7 +78,16 @@ internal object SportsViews {
                 v.minimumHeight = v.px(10)
                 round(v, 12)
             }
-            "form_wrapper" -> v.child("indicator")?.let { round(it, 12) }
+            // Android replaces the form wrapper ID at each <include>.
+            "form_wrapper", "form1", "form2", "form3", "form4", "form5" ->
+                (v.child("indicator") ?: v.child("textView_result"))?.let { round(it, 12) }
+            "pitch", "frameLayout_pitch", "playerPositionPitch", "imageView_positionPitch" ->
+                round(v, 20)
+            "textView_mainPosition", "textView_secondaryPosition" -> if (v is TextView) {
+                v.setTextColor(p.onSecondaryContainer)
+                v.tile(p.secondaryContainer, 18)
+                v.setPaddingRelative(v.px(10), v.px(4), v.px(10), v.px(4))
+            }
             "view_halfwayLine" -> {
                 val pitch = v.parent as? ViewGroup ?: return
                 if (pitch.child("layout_row_1_keeper") != null) {
@@ -152,16 +161,20 @@ internal object SportsViews {
         var oldTime: String? = null
         var oldStatus: String? = null
         var wasLive = false
+        var lastWidth = 0
         var animator: ValueAnimator? = null
         box.beforeDrawWhileAttached {
             val time = clock?.takeIf { it.visibility == View.VISIBLE }?.text?.toString().orEmpty()
             val state = if (status.visibility == View.VISIBLE) status.text.toString() else ""
-            if (time == oldTime && state == oldStatus && (!wasLive ||
+            if (box.width == lastWidth && time == oldTime && state == oldStatus && (!wasLive ||
                 (score.background === active && score.currentTextColor == p.onPrimary))) return@beforeDrawWhileAttached
+            lastWidth = box.width
             oldTime = time
             oldStatus = state
-            val elapsed = sequenceOf(time, state).mapNotNull { minute.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
-                .firstOrNull { it in 1..130 }
+            // Only the dedicated clock may be a bare number. Ignore kickoff times and scores.
+            val elapsed = time.trim().toIntOrNull()?.takeIf { it in 1..130 }
+                ?: sequenceOf(time, state).mapNotNull { minute.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+                    .firstOrNull { it in 1..130 }
             val isLive = elapsed != null || state.equals("LIVE", true) || state == "HT"
             if (isLive) {
                 score.background = active
@@ -212,8 +225,11 @@ internal object SportsViews {
             a = home.drawable
             b = away.drawable
             val base = p.surfaceContainerLow
-            val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(tone(home, base), base, tone(away, base))).apply { cornerRadius = panel.px(26).toFloat() }
+            val start = runCatching { tone(home, base) }.getOrDefault(base)
+            val end = runCatching { tone(away, base) }.getOrDefault(base)
+            val colors = if (panel.layoutDirection == View.LAYOUT_DIRECTION_RTL) intArrayOf(end, base, start)
+                else intArrayOf(start, base, end)
+            val fill = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply { cornerRadius = panel.px(26).toFloat() }
             val pad = panel.px(8)
             panel.background = InsetDrawable(fill, pad, 0, pad, 0)
             panel.setPadding(pad, panel.px(10), pad, panel.px(10))

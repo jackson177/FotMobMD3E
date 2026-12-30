@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.TextView
+import android.widget.ImageView
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedHelpers
 
@@ -50,7 +51,7 @@ internal object SportsMotion {
     fun press(v: View) {
         if (!v.isClickable) return
         if (v.getTag(ACTION) == null) v.setTag(ACTION, "tick")
-        if (v.stateListAnimator != null) return
+        if (v.stateListAnimator != null || v.javaClass.name.endsWith("CardView")) return
         fun scale(to: Float, ms: Long) = ObjectAnimator.ofPropertyValuesHolder(v,
             PropertyValuesHolder.ofFloat(View.SCALE_X, to),
             PropertyValuesHolder.ofFloat(View.SCALE_Y, to)).setDuration(ms)
@@ -93,17 +94,29 @@ internal object SportsMotion {
         val source = pending ?: return
         pending = null
         if (!ValueAnimator.areAnimatorsEnabled() || source.home.isBlank() || source.away.isBlank()) return
-        panel.post {
-            if (SystemClock.uptimeMillis() - source.at > 1200 || !panel.isShown ||
-                source.home != panel.label("textView_homeTeam") || source.away != panel.label("textView_awayTeam")) return@post
-            listOf("imageView_teamLogoHome", "imageView_awayTeam").forEachIndexed { i, key ->
-                val logo = panel.findViewById<View>(panel.hostId(key)) ?: return@forEachIndexed
+        val home = panel.findViewById<View>(panel.hostId("imageView_teamLogoHome")) as? ImageView ?: return
+        val away = panel.findViewById<View>(panel.hostId("imageView_awayTeam")) as? ImageView ?: return
+        // Wait briefly for the bound names and both drawables. Don't replay a
+        // previous fixture's transition after a slow load or a different click.
+        fun ready() {
+            if (SystemClock.uptimeMillis() - source.at > 1200 || !panel.isShown) return
+            if (home.drawable == null || away.drawable == null || !panel.isLaidOut ||
+                source.home != panel.label("textView_homeTeam") || source.away != panel.label("textView_awayTeam")) {
+                panel.postDelayed({ ready() }, 40L)
+                return
+            }
+            listOf(home, away).forEachIndexed { i, logo ->
                 val target = Rect()
                 if (!logo.getGlobalVisibleRect(target) || target.height() <= 0) return@forEachIndexed
+                // TableLayout gives the image the full width of the team column.
+                // Fit the overlay to the same square as the visible crest.
+                val size = minOf(target.width(), target.height())
+                val x = target.centerX() - size / 2
+                val y = target.centerY() - size / 2
+                target.set(x, y, x + size, y + size)
                 val sourceRect = source.bounds[i]
                 // Animate an overlay copy so the app bar cannot clip the moving crest.
-                val image = logo as? android.widget.ImageView ?: return@forEachIndexed
-                val copy = image.drawable?.constantState?.newDrawable(logo.resources)?.mutate() ?: return@forEachIndexed
+                val copy = logo.drawable?.constantState?.newDrawable(logo.resources)?.mutate() ?: return@forEachIndexed
                 val root = panel.rootView
                 root.overlay.add(copy)
                 val oldAlpha = logo.alpha
@@ -121,5 +134,6 @@ internal object SportsMotion {
                 }
             }
         }
+        panel.post { ready() }
     }
 }
