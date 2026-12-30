@@ -26,8 +26,8 @@ import java.lang.reflect.Proxy
 /**
  * Applies Flux Notes / Flux Weather MD3E styling to FotMob's native Android Views:
  *  - Circular tonal icon containers (`40dp × 40dp`, `surfaceContainer`) for top-right toolbar icons
- *  - Compact text-only date `TabLayout` (Today / Yesterday / Tomorrow...), preserving FotMob's original date-strip layout.
- *  - Connected match segments styled from attached RecyclerView fixture rows, rather than guessed drawable names.
+ *  - Flux-style segmented date `TabLayout` (Today / Yesterday / Tomorrow...).
+ *  - Connected match segments styled from FotMob's exact `layout_matchLine` / `liveLineWrapper` row structure.
  *  - Injected MD3E "Following" card inside the More screen that opens native Following
  *  - Expressive rounded pills, switches, buttons, FABs, bottom sheets, and press-scale animations
  */
@@ -39,6 +39,7 @@ object Md3eViewStyler {
     private const val TAG_MATCH_GROUP_HOOK = 0x7F7E0003
     private const val TAG_MATCH_GROUP_POSITION = 0x7F7E0004
     private const val TAG_MATCH_ORIGINAL_BACKGROUND = 0x7F7E0005
+    private const val TAG_TAB_STYLE_HOOK = 0x7F7E0006
     private val PRESS_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     fun styleTree(root: View, modulePath: String) {
@@ -64,10 +65,9 @@ object Md3eViewStyler {
 
     fun styleSingle(view: View, p: FluxPalette) {
         if (view.getTag(TAG_KEY) == TAG_DONE) {
-            if (view.javaClass.name.contains("TabLayout")) {
-                if (isDateTabLayout(view)) updatePlainDateTabs(view, p)
-                else updateSegmentedTabs(view, p)
-            }
+            // TabLayout children can be added after the first Activity layout. Keep
+            // the selected segment in sync on subsequent layout passes.
+            if (view.javaClass.name.contains("TabLayout")) updateSegmentedTabs(view, p)
             return
         }
         view.setTag(TAG_KEY, TAG_DONE)
@@ -83,7 +83,8 @@ object Md3eViewStyler {
                 trySetFloat(view, "setCardElevation", 0f)
                 trySetFloat(view, "setMaxCardElevation", 0f)
                 trySetInt(view, "setCardBackgroundColor", p.surfaceContainer)
-                trySetInt(view, "setStrokeWidth", 0)
+                trySetInt(view, "setStrokeWidth", dp(1f).toInt())
+                trySetInt(view, "setStrokeColor", p.outlineVariant)
                 attachPressScale(view)
             }
 
@@ -153,12 +154,10 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 8. Date navigation remains a compact text strip (FotMob's original
-            // layout); the Flux Notes segmented track is reserved for true filters.
-            cls.contains("TabLayout") -> {
-                if (isDateTabLayout(view)) stylePlainDateTabLayout(view, p, dp)
-                else styleSegmentedTabLayout(view, p, dp)
-            }
+            // 8. FotMob's RetainableTabLayout is the Today / Yesterday / Tomorrow
+            // strip. Style it as a real Flux segmented control; apply the same
+            // treatment to the app's other native TabLayouts for consistency.
+            cls.contains("TabLayout") -> styleSegmentedTabLayout(view, p, dp)
 
             // 9. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
             cls.contains("SwitchMaterial") || cls.contains("SwitchCompat") -> {
@@ -270,7 +269,7 @@ object Md3eViewStyler {
         val surfaces = mutableListOf<View?>()
         for (i in 0 until recycler.childCount) {
             val item = recycler.getChildAt(i)
-            val surface = findFixtureSurface(item, recycler.width, dp)
+            val surface = findFixtureSurface(item)
             restoreStyledMatchSurfacesExcept(item, surface)
             surfaces += surface
         }
@@ -314,36 +313,19 @@ object Md3eViewStyler {
         }
     }
 
-    private fun findFixtureSurface(item: View, recyclerWidth: Int, dp: (Float) -> Float): View? {
-        var best: View? = null
-        var bestDepth = -1
-        val minWidth = (recyclerWidth * 0.68f).toInt()
-        val minHeight = dp(36f).toInt()
-        val maxHeight = dp(170f).toInt()
-
-        fun visit(view: View, depth: Int): Pair<Int, Int> {
-            var imageCount = if (view is ImageView && view.visibility == View.VISIBLE) 1 else 0
-            var textCount = if (view is TextView && view.visibility == View.VISIBLE && !view.text.isNullOrBlank()) 1 else 0
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) {
-                    val counts = visit(view.getChildAt(i), depth + 1)
-                    imageCount += counts.first
-                    textCount += counts.second
-                }
-            }
-            val plausibleRow = view is ViewGroup &&
-                view.width >= minWidth &&
-                view.height in minHeight..maxHeight &&
-                imageCount >= 2 && textCount >= 3
-            if (plausibleRow && depth >= bestDepth) {
-                best = view
-                bestDepth = depth
-            }
-            return imageCount to textCount
-        }
-
-        visit(item, 0)
-        return best
+    /**
+     * In FotMob's live-match list, the RecyclerView row is `layout_matchLine` and
+     * the drawable surface for the actual fixture is `liveLineWrapper` inside it.
+     * Matching these resource IDs avoids accidentally turning header, ad, or
+     * unrelated RecyclerView children into fixtures.
+     */
+    private fun findFixtureSurface(item: View): View? {
+        val resources = item.resources
+        val packageName = item.context.packageName
+        val matchRowId = resources.getIdentifier("layout_matchLine", "id", packageName)
+        val surfaceId = resources.getIdentifier("liveLineWrapper", "id", packageName)
+        if (matchRowId == 0 || surfaceId == 0 || item.id != matchRowId) return null
+        return item.findViewById(surfaceId)
     }
 
     private fun applyFixtureSegment(
@@ -427,25 +409,22 @@ object Md3eViewStyler {
         attachPressScale(view, 0.90f)
     }
 
-    private fun isDateTabLayout(root: View): Boolean {
-        val labels = mutableListOf<String>()
-        fun collect(view: View) {
-            if (view is TextView) labels += view.text?.toString()?.trim()?.lowercase().orEmpty()
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) collect(view.getChildAt(i))
-            }
+    /**
+     * Styles FotMob's native TabLayouts as Flux-style segmented controls.
+     * The match-day RetainableTabLayout is scrollable, so the track remains fixed
+     * while its date segments can scroll horizontally when the labels overflow.
+     */
+    private fun styleSegmentedTabLayout(tabLayout: View, p: FluxPalette, dp: (Float) -> Float) {
+        if (tabLayout.getTag(TAG_TAB_STYLE_HOOK) == true) {
+            updateSegmentedTabs(tabLayout, p)
+            return
         }
-        collect(root)
-        return labels.any { it == "today" || it == "yesterday" || it == "tomorrow" }
-    }
+        tabLayout.setTag(TAG_TAB_STYLE_HOOK, true)
 
-    private fun stylePlainDateTabLayout(tabLayout: View, p: FluxPalette, dp: (Float) -> Float) {
-        tabLayout.background = ColorDrawable(Color.TRANSPARENT)
-        tabLayout.elevation = 0f
-        tabLayout.setPadding(0, 0, 0, 0)
+        // Remove FotMob's green underline; the selected segment itself is the
+        // only selection affordance.
         trySetInt(tabLayout, "setSelectedTabIndicatorHeight", 0)
         trySetInt(tabLayout, "setSelectedTabIndicatorColor", Color.TRANSPARENT)
-        trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
         try {
             tabLayout.javaClass.getMethod(
                 "setSelectedTabIndicator",
@@ -453,78 +432,25 @@ object Md3eViewStyler {
             ).invoke(tabLayout, ColorDrawable(Color.TRANSPARENT))
         } catch (_: Throwable) {
         }
-        try {
-            val listenerClass = tabLayout.context.classLoader.loadClass(
-                "com.google.android.material.tabs.TabLayout\$OnTabSelectedListener",
-            )
-            val listener = Proxy.newProxyInstance(
-                listenerClass.classLoader,
-                arrayOf(listenerClass),
-            ) { _, _, _ ->
-                tabLayout.post { updatePlainDateTabs(tabLayout, p) }
-                null
-            }
-            tabLayout.javaClass.getMethod("addOnTabSelectedListener", listenerClass).invoke(tabLayout, listener)
-        } catch (_: Throwable) {
-        }
-        tabLayout.post { updatePlainDateTabs(tabLayout, p) }
-        tabLayout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            tabLayout.post { updatePlainDateTabs(tabLayout, p) }
-        }
-    }
-
-    private fun updatePlainDateTabs(tabLayout: View, p: FluxPalette) {
-        if (tabLayout !is ViewGroup || tabLayout.childCount == 0) return
-        val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
-        val dm = tabLayout.context.resources.displayMetrics
-        val minHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 40f, dm).toInt()
-        val selectedPos = try {
-            XposedHelpers.callMethod(tabLayout, "getSelectedTabPosition") as? Int ?: -1
-        } catch (_: Throwable) {
-            -1
-        }
-        for (i in 0 until strip.childCount) {
-            val tabView = strip.getChildAt(i) ?: continue
-            val selected = i == selectedPos || tabView.isSelected
-            tabView.background = ColorDrawable(Color.TRANSPARENT)
-            tabView.minimumHeight = minHeight
-            styleTabText(tabView, if (selected) p.onSurface else p.onSurfaceVariant, selected)
-        }
-    }
-
-    /**
-     * Transforms non-date FotMob `TabLayout` filters into a Flux Notes-style segmented
-     * pill control:
-     *  - Outer rounded container (`surfaceContainer`, `20dp` radius)
-     *  - Completely removes the green underline indicator
-     *  - Selected tab = solid `primary` rounded pill with bold `onPrimary` text
-     *  - Unselected tabs = tonal `surfaceContainerHigh` rounded segments with `onSurfaceVariant` text
-     */
-    private fun styleSegmentedTabLayout(tabLayout: View, p: FluxPalette, dp: (Float) -> Float) {
-        // Kill the underline indicator 100%
-        trySetInt(tabLayout, "setSelectedTabIndicatorHeight", 0)
-        trySetInt(tabLayout, "setSelectedTabIndicatorColor", Color.TRANSPARENT)
-        try {
-            val m = tabLayout.javaClass.getMethod("setSelectedTabIndicator", android.graphics.drawable.Drawable::class.java)
-            m.invoke(tabLayout, ColorDrawable(Color.TRANSPARENT))
-        } catch (_: Throwable) {
-        }
         trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
 
-        // Rounded outer track container
-        val trackBg = GradientDrawable().apply {
+        val track = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(p.surfaceContainer)
-            cornerRadius = dp(20f)
+            setColor(p.surfaceContainerLow)
+            cornerRadius = dp(26f)
         }
-        val sideMargin = dp(12f).toInt()
-        val vertMargin = dp(6f).toInt()
-        tabLayout.background = InsetDrawable(trackBg, sideMargin, vertMargin, sideMargin, vertMargin)
+        val sideInset = dp(16f).toInt()
+        val verticalInset = dp(4f).toInt()
+        tabLayout.background = InsetDrawable(track, sideInset, verticalInset, sideInset, verticalInset)
         tabLayout.elevation = 0f
-        val innerPad = dp(4f).toInt()
-        tabLayout.setPadding(sideMargin + innerPad, vertMargin + innerPad, sideMargin + innerPad, vertMargin + innerPad)
+        tabLayout.clipToPadding = false
+        val inner = dp(3f).toInt()
+        tabLayout.setPadding(sideInset + inner, inner, sideInset + inner, inner)
+        tabLayout.minimumHeight = dp(50f).toInt()
+        if (tabLayout is ViewGroup) tabLayout.clipChildren = false
 
-        // Hook tab selection changes dynamically using a Proxy for TabLayout$OnTabSelectedListener
+        // Tab callbacks refresh immediately after a selection change. The module's
+        // normal layout walk also refreshes after FotMob lazily adds date tabs.
         try {
             val listenerCls = tabLayout.context.classLoader.loadClass(
                 "com.google.android.material.tabs.TabLayout\$OnTabSelectedListener",
@@ -532,15 +458,16 @@ object Md3eViewStyler {
             val proxy = Proxy.newProxyInstance(
                 listenerCls.classLoader,
                 arrayOf(listenerCls),
-            ) { _, _, _ ->
-                tabLayout.post { updateSegmentedTabs(tabLayout, p) }
+            ) { _, method, _ ->
+                if (method.name == "onTabSelected" || method.name == "onTabUnselected" || method.name == "onTabReselected") {
+                    tabLayout.post { updateSegmentedTabs(tabLayout, p) }
+                }
                 null
             }
             tabLayout.javaClass.getMethod("addOnTabSelectedListener", listenerCls).invoke(tabLayout, proxy)
         } catch (_: Throwable) {
         }
 
-        // Initial pass once tabs are laid out
         tabLayout.post { updateSegmentedTabs(tabLayout, p) }
         tabLayout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             tabLayout.post { updateSegmentedTabs(tabLayout, p) }
@@ -549,33 +476,57 @@ object Md3eViewStyler {
 
     private fun updateSegmentedTabs(tabLayout: View, p: FluxPalette) {
         if (tabLayout !is ViewGroup || tabLayout.childCount == 0) return
-        val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
+        val strip = findTabStrip(tabLayout) ?: (tabLayout.getChildAt(0) as? ViewGroup) ?: return
+        strip.clipChildren = false
+        strip.clipToPadding = false
         val dm = tabLayout.context.resources.displayMetrics
         val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm) }
-
         val selectedPos = try {
             XposedHelpers.callMethod(tabLayout, "getSelectedTabPosition") as? Int ?: -1
         } catch (_: Throwable) {
             -1
         }
-        val gap = dp(3f).toInt().coerceAtLeast(1)
+        val gap = dp(2f).toInt()
+        val minHeight = dp(42f).toInt()
+        val horizontalPadding = dp(13f).toInt()
+        val radius = dp(21f)
 
         for (i in 0 until strip.childCount) {
             val tabView = strip.getChildAt(i) ?: continue
-            val isSelected = i == selectedPos || tabView.isSelected
-            val radius = if (isSelected) dp(16f) else dp(10f)
-            val fill = if (isSelected) p.primary else p.surfaceContainerHigh
-            val textColor = if (isSelected) p.onPrimary else p.onSurfaceVariant
-
-            val pill = GradientDrawable().apply {
+            val selected = i == selectedPos || tabView.isSelected
+            val mask = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(fill)
+                setColor(Color.WHITE)
                 cornerRadius = radius
             }
-            tabView.background = InsetDrawable(pill, gap, gap, gap, gap)
-            tabView.minimumHeight = dp(38f).toInt()
-            styleTabText(tabView, textColor, isSelected)
+            val content = if (selected) {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(p.primary)
+                    cornerRadius = radius
+                }
+            } else {
+                // Keep the inactive segment visually integrated into the track;
+                // only the selected date receives a filled pill.
+                ColorDrawable(Color.TRANSPARENT)
+            }
+            tabView.background = InsetDrawable(
+                RippleDrawable(ColorStateList.valueOf(p.ripple), content, mask),
+                gap, gap, gap, gap,
+            )
+            tabView.minimumHeight = minHeight
+            tabView.setPadding(horizontalPadding, tabView.paddingTop, horizontalPadding, tabView.paddingBottom)
+            styleTabText(tabView, if (selected) p.onPrimary else p.onSurfaceVariant, selected)
         }
+    }
+
+    private fun findTabStrip(root: View): ViewGroup? {
+        if (root !is ViewGroup) return null
+        if (root.javaClass.simpleName.contains("SlidingTabIndicator")) return root
+        for (i in 0 until root.childCount) {
+            findTabStrip(root.getChildAt(i))?.let { return it }
+        }
+        return null
     }
 
     private fun styleTabText(root: View, color: Int, isSelected: Boolean) {

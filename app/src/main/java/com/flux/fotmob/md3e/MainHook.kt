@@ -138,16 +138,18 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
         val window = activity.window ?: return
         val p = FluxPalette.resolve(activity)
         window.setBackgroundDrawable(ColorDrawable(p.background))
+        // Keep FotMob's own edge-to-edge/inset policy intact. Color the system
+        // bars to match the corresponding Flux surfaces without changing how
+        // the host lays out its content behind them.
         @Suppress("DEPRECATION")
-        window.statusBarColor = Color.TRANSPARENT
+        window.statusBarColor = p.background
         @Suppress("DEPRECATION")
-        window.navigationBarColor = Color.TRANSPARENT
+        window.navigationBarColor = p.surfaceContainerLow
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
             val controller = window.insetsController
             if (controller != null) {
                 val flags = if (p.isDark) {

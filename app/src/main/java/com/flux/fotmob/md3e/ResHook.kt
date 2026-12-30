@@ -16,10 +16,9 @@ import de.robv.android.xposed.XposedBridge
 
 /**
  * Resource-level MD3E overlay for FotMob (`com.mobilefootie.wc2010`):
- *  - Gives FotMob fixture drawables a consistent rounded fallback. Actual connected
- *    fixture groups are applied to attached RecyclerView rows by Md3eViewStyler,
- *    because the app reuses `card_single` across several match-list layouts.
- *  - Replaces `tab_indicator` with a dynamic `primary` pill (kills FotMob green underline).
+ *  - Replaces only FotMob-specific match-list headers/backgrounds. Actual connected
+ *    fixture groups are applied to the exact live-match row surface by Md3eViewStyler.
+ *  - Removes the TabLayout underline; selected tabs are drawn as runtime segmented pills.
  *  - Replaces ONLY the "More" tab icon with Flux Weather's `flux_menu` / `flux_menu_selected`.
  *  - Applies Flux dynamic palette tokens to Material 3 resources.
  */
@@ -49,22 +48,18 @@ object ResHook {
             ColorDrawable(FluxPalette.resolve(res).surfaceContainerLow)
         }
 
-        // 3. Safe fallback for FotMob fixture backgrounds.
-        // FotMob currently reuses card_single for several fixture layouts, so
-        // resource-only top/middle/bottom assumptions are not reliable. Keep all
-        // fallback drawables visually consistent; the runtime RecyclerView styler
-        // groups the actual attached fixture rows into one segmented surface.
+        // 3. FotMob-specific match-list section surfaces. Individual fixture rows
+        // are grouped at runtime by their exact layout IDs, so generic drawable
+        // names such as card_top/card_item are deliberately left untouched: they
+        // are reused in unrelated parts of the app.
         val outerR = dp(22f)
-        val innerR = dp(3f)
-        val gap = dp(2f).toInt().coerceAtLeast(1)
-        val singleRadii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR)
 
         safeReplaceDrawable(res, "livematches_league_header_background") {
             val p = FluxPalette.resolve(res)
             md3CardRipple(
                 fill = p.surfaceContainerHigh,
                 ripple = p.ripple,
-                radii = singleRadii,
+                radii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR),
                 insetL = 0, insetT = dp(2f).toInt(), insetR = 0, insetB = dp(8f).toInt(),
             )
         }
@@ -74,59 +69,12 @@ object ResHook {
             md3CardRipple(
                 fill = p.surfaceContainerHigh,
                 ripple = p.ripple,
-                radii = singleRadii,
+                radii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR),
                 insetL = 0, insetT = dp(2f).toInt(), insetR = 0, insetB = dp(2f).toInt(),
             )
         }
 
-        fun fixtureFallback(fill: Int, ripple: Int): Drawable = md3CardRipple(
-            fill = fill,
-            ripple = ripple,
-            radii = singleRadii,
-            insetL = 0,
-            insetT = gap,
-            insetR = 0,
-            insetB = gap,
-        )
-
-        listOf("card_top", "card_item", "card_bottom", "card_single").forEach { name ->
-            safeReplaceDrawable(res, name) {
-                val p = FluxPalette.resolve(res)
-                fixtureFallback(p.surfaceContainer, p.ripple)
-            }
-        }
-        listOf("card_top_clickable", "card_item_clickable", "card_bottom_clickable", "card_single_clickable").forEach { name ->
-            safeReplaceDrawable(res, name) {
-                val p = FluxPalette.resolve(res)
-                fixtureFallback(p.surfaceContainer, p.ripple)
-            }
-        }
-        listOf("card_top_selected", "card_item_selected", "card_bottom_selected").forEach { name ->
-            safeReplaceDrawable(res, name) {
-                val p = FluxPalette.resolve(res)
-                fixtureFallback(p.secondaryContainer, p.ripple)
-            }
-        }
-
         // Misc card & sheet drawables
-        safeReplaceDrawable(res, "row_card_top") {
-            val p = FluxPalette.resolve(res)
-            md3CardRipple(
-                fill = p.surfaceContainer,
-                ripple = p.ripple,
-                radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
-                insetL = 0, insetT = gap * 2, insetR = 0, insetB = gap,
-            )
-        }
-        safeReplaceDrawable(res, "ripple_card_bottom_8dp") {
-            val p = FluxPalette.resolve(res)
-            md3CardRipple(
-                fill = p.surfaceContainer,
-                ripple = p.ripple,
-                radii = floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR),
-                insetL = 0, insetT = gap, insetR = 0, insetB = gap * 2,
-            )
-        }
         safeReplaceDrawable(res, "bottomsheet_background") {
             val p = FluxPalette.resolve(res)
             val sheetR = dp(28f)
@@ -137,7 +85,7 @@ object ResHook {
             roundedShape(p.surfaceContainer, floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR))
         }
 
-        // 4. Remove underline indicator; FotMob's date strip remains text-only.
+        // 4. Remove the underline indicator; the TabLayout itself draws selected pills.
         safeReplaceDrawable(res, "tab_indicator") {
             ColorDrawable(Color.TRANSPARENT)
         }
@@ -150,10 +98,6 @@ object ResHook {
             "bottom_sheet_corner_radius" to 28f,
             "bottomsheet_corner_radius" to 28f,
             "m3_bottom_sheet_shape_corner_size" to 28f,
-            "m3_comp_nav_bar_container_height" to 64f,
-            "m3_comp_nav_bar_active_indicator_height" to 32f,
-            "m3_comp_nav_bar_active_indicator_width" to 56f,
-            "m3_comp_nav_bar_active_indicator_shape" to 16f,
             "m3_comp_search_bar_container_height" to 52f,
             "m3_comp_filled_button_container_shape" to 26f,
         )
