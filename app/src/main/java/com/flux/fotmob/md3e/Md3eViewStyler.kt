@@ -43,32 +43,32 @@ object Md3eViewStyler {
 
     fun styleTree(root: View, modulePath: String) {
         val p = FluxPalette.resolve(root.context)
-        walk(root, p, modulePath, depth = 0)
+        walk(root, p, modulePath, MatchPage.detect(root), depth = 0)
     }
 
-    private fun walk(view: View, p: FluxPalette, modulePath: String, depth: Int) {
+    private fun walk(view: View, p: FluxPalette, modulePath: String, match: Boolean, depth: Int) {
         if (depth > 28) return
         if (NavBarStyler.isBottomNav(view) || NavBarStyler.isNavRail(view)) {
             NavBarStyler.style(view, modulePath)
             return
         }
-        styleSingle(view, p)
+        styleSingle(view, p, match)
         if (view is android.widget.HorizontalScrollView && view.javaClass.name.contains("TabLayout")) return
         if (view is ViewGroup) {
             val count = view.childCount
             for (i in 0 until count) {
                 val child = view.getChildAt(i) ?: continue
-                walk(child, p, modulePath, depth + 1)
+                walk(child, p, modulePath, match, depth + 1)
             }
         }
     }
 
-    fun styleSingle(view: View, p: FluxPalette) {
+    fun styleSingle(view: View, p: FluxPalette, match: Boolean = false) {
         val cls = view.javaClass.name
         val dm = view.context.resources.displayMetrics
         val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm) }
         if (view is android.widget.HorizontalScrollView && cls.contains("TabLayout")) {
-            styleSegmentedTabLayout(view, p, dp)
+            styleSegmentedTabLayout(view, p, dp, match)
             return
         }
         if (view.getTag(TAG_KEY) == TAG_DONE) return
@@ -94,7 +94,7 @@ object Md3eViewStyler {
                 trySetFloat(view, "setCardElevation", 0f)
                 trySetFloat(view, "setMaxCardElevation", 0f)
                 trySetInt(view, "setCardBackgroundColor", p.surfaceContainer)
-                trySetInt(view, "setStrokeWidth", dp(1f).toInt())
+                trySetInt(view, "setStrokeWidth", if (match) 0 else dp(1f).toInt())
                 trySetInt(view, "setStrokeColor", p.outlineVariant)
                 attachPressScale(view)
             }
@@ -198,6 +198,8 @@ object Md3eViewStyler {
                 }
             }
         }
+
+        if (match) MatchPage.style(view, p, dp)
 
         // 12. Inject "Following" MD3E shortcut card at the top of the More screen
         if (view is ViewGroup && isMoreScreenContainer(view)) {
@@ -367,7 +369,7 @@ object Md3eViewStyler {
         attachPressScale(view, 0.90f)
     }
 
-    private fun styleSegmentedTabLayout(tabLayout: ViewGroup, p: FluxPalette, dp: (Float) -> Float) {
+    private fun styleSegmentedTabLayout(tabLayout: ViewGroup, p: FluxPalette, dp: (Float) -> Float, match: Boolean) {
         val strip = tabLayout.getChildAt(0) as? LinearLayout ?: return
         val compact = isResourceName(tabLayout, "tabLayoutTableSelection")
         val states = arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf())
@@ -378,8 +380,8 @@ object Md3eViewStyler {
             trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
             trySetColorStateList(tabLayout, "setTabTextColors",
                 ColorStateList(states, intArrayOf(p.onPrimary, p.onSurfaceVariant)))
-            if (compact) {
-                // Short / Full / Form already sit inside a horizontal scrolling host.
+            if (compact || match) {
+                // Keep natural tab widths and start at the leading edge on match pages.
                 trySetInt(tabLayout, "setTabMode", 0)
                 trySetInt(tabLayout, "setTabGravity", 2)
             }
@@ -404,7 +406,7 @@ object Md3eViewStyler {
             tabLayout.isHorizontalScrollBarEnabled = false
             tabLayout.overScrollMode = View.OVER_SCROLL_NEVER
             strip.setPadding(0, 0, 0, 0)
-            strip.gravity = Gravity.CENTER
+            strip.gravity = if (match) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
             // FotMob reassigns colors when a pager binds or changes selection.
             // Read the same selected flag that drives the background selector.
             tabLayout.beforeDrawWhileAttached {

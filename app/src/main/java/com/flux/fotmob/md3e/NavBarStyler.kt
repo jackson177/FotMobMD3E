@@ -125,7 +125,7 @@ object NavBarStyler {
         tryInvoke(nav, "setItemBackgroundResource", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(0))
         tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(false))
         tryInvoke(nav, "setLabelVisibilityMode", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(1 /* LABELED */))
-        tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(24f).toInt()))
+        tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(25f).toInt()))
         tryInvoke(nav, "setItemPaddingTop", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(0))
         tryInvoke(nav, "setItemPaddingBottom", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(0))
         // Do not let the selected tab translate or resize the other navigation items.
@@ -135,7 +135,7 @@ object NavBarStyler {
             // Material changes child margins in setChecked. Keep those intermediate
             // measurements out of the weighted fragment column above the bar.
             val labelExtra = (ctx.resources.configuration.fontScale - 1f).coerceAtLeast(0f)
-            val barHeight = dp(64f + 16f * labelExtra).toInt()
+            val barHeight = dp(74f + 17f * labelExtra).toInt()
             fun sizeForInsets() {
                 val params = nav.layoutParams ?: return
                 val height = barHeight + nav.paddingTop + nav.paddingBottom
@@ -231,6 +231,7 @@ object NavBarStyler {
                 if (item.getTag(TAG_MENU_LABELS_STYLED) != icon) {
                     item.setTag(TAG_MENU_LABELS_STYLED, icon)
                     item.background = null
+                    item.clipChildren = false
                     box.foreground = null
                     item.findViewById<View>(indicatorId)?.background = null
                     box.layoutParams = box.layoutParams.apply {
@@ -238,37 +239,37 @@ object NavBarStyler {
                         height = pillHeightPx.toInt()
                     }
                     icon.layoutParams = icon.layoutParams.apply {
-                        width = (24 * density).toInt()
+                        width = (25 * density).toInt()
                         height = width
                     }
                     val labels = item.findViewById<ViewGroup>(labelsId)
                     if (labels != null) {
                         for (j in 0 until labels.childCount) {
                             val label = labels.getChildAt(j) as? TextView ?: continue
-                            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                             label.includeFontPadding = false
                             label.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                         }
                     }
                 }
                 val content = item.findViewById<View>(contentId) ?: continue
-                val params = content.layoutParams as? android.widget.FrameLayout.LayoutParams
-                if (params != null && (params.gravity != android.view.Gravity.CENTER ||
-                        params.topMargin != 0 || params.bottomMargin != 0)) {
-                    params.gravity = android.view.Gravity.CENTER
-                    params.topMargin = 0
-                    params.bottomMargin = 0
-                    content.layoutParams = params
+                // Material rewrites the content gravity/margins on every check and
+                // animates the resulting bounds. Anchor the whole column in bar
+                // coordinates before the frame is drawn, without requesting layout.
+                if (content.parent === item && box.parent === content && menu.parent === nav) {
+                    val top = nav.paddingTop + (11 * density).toInt()
+                    val offset = top - menu.y - item.y - content.top - box.y
+                    if (content.translationY != offset) content.translationY = offset
                 }
                 val labels = item.findViewById<View>(labelsId)
-                val gap = (3 * density).toInt()
+                val gap = (4 * density).toInt()
                 if (labels != null && (labels.paddingBottom != 0 || labels.paddingTop != gap)) {
                     labels.setPadding(labels.paddingLeft, gap, labels.paddingRight, 0)
                 }
                 val tint = if (selected) p.onSecondaryContainer else p.onSurfaceVariant
                 val glyph = icons[item.id]
                 if (glyph != null && icon.drawable !is FluxGlyph) {
-                    icon.setImageDrawable(FluxGlyph(glyph, (24 * density).toInt(), tint))
+                    icon.setImageDrawable(FluxGlyph(glyph, (25 * density).toInt(), tint))
                 }
                 // Canvas glyphs own their paint. The native More selector uses image tint.
                 val drawnIcon = icon.drawable as? FluxGlyph

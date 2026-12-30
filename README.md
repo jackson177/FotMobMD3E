@@ -8,9 +8,9 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Keeps FotMob's native **Matches**, **News**, and **Leagues** destinations, plus **More** as the fourth visible tab.
   - Moves **Following** out of the bottom bar into a dedicated MD3E shortcut inside More, while retaining its native destination.
   - Replaces the **More** tab icon with **Flux Weather's** `flux_menu.xml` / `flux_menu_selected.xml` state selector.
-  - Reserves 64dp for the navigation content at default font size, plus FotMob's system inset padding.
+  - Reserves 74dp for the navigation content at default font size, plus FotMob's system inset padding.
   - One `56dp × 32dp` selected indicator that expands horizontally from the actual item center (`280ms` emphasized deceleration); no per-frame transform resets or extra item animation.
-  - Stable `24dp` icons, `12sp` labels, and a centered column with a `3dp` label gap.
+  - Stable `25dp` icons, `13sp` labels and a `4dp` label gap.
   - Uses the Flux active treatment: a secondary-container pill with a contrasting icon, while the label remains legible below it.
   - Leaves FotMob's native system-bar/inset policy intact to avoid double-applying navigation-bar insets.
 - **In-App MD3E Overhaul**:
@@ -26,11 +26,13 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- Match detail tabs start at the leading edge. Match-specific colors and surfaces apply to the score panel, previews, voting, player details, tables and H2H.
+- Keep each bottom navigation icon at the same height during Material selection transitions.
 - Use the More screen's Lineup Builder and Settings rows to locate the Following shortcut.
 - Keep the selected tab label and floating Today shortcut in contrasting palette colors.
 - Give league toolbar text actions their own pill geometry and theme News section headers.
 - Recheck attached fixture backgrounds after recycling and live refreshes.
-- Center the bottom navigation content in a 64dp minimum bar and anchor the expanding indicator to the icon container.
+- Center the bottom navigation content in a 74dp minimum bar and anchor the expanding indicator to the icon container.
 - Clip scrolling dates to the rounded track and follow native tab selection.
 - Use rounded calendar, search and overflow icons in 40dp circles with 48dp touch targets. Give Live a wider pill.
 
