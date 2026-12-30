@@ -77,6 +77,12 @@ object Md3eViewStyler {
 
         if (view is ViewGroup) stylePageSurface(view, p, dp)
         when {
+            view is ViewGroup && isResourceName(view, "layout_searchContainer") -> {
+                SearchStyler.install(view, p)
+            }
+            view is ViewGroup && (cls.endsWith(".ChipGroup") || cls.endsWith(".MaterialButtonToggleGroup")) -> {
+                PillFeedback.watchGroup(view)
+            }
             view is TextView && isResourceName(view, "button_today") -> {
                 styleToolbarPill(view, p, dp, today = true)
                 return
@@ -418,12 +424,23 @@ object Md3eViewStyler {
             strip.gravity = if (startAligned) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
             // FotMob reassigns colors when a pager binds or changes selection.
             // Read the same selected flag that drives the background selector.
+            var lastIndex = -1
+            var lastCount = 0
             tabLayout.beforeDrawWhileAttached {
+                var selectedIndex = -1
                 for (i in 0 until strip.childCount) {
                     val tab = strip.getChildAt(i)
+                    if (tab.isSelected) selectedIndex = i
                     if (tab.right < tabLayout.scrollX || tab.left > tabLayout.scrollX + tabLayout.width) continue
                     syncTabLabel(tab, if (tab.isSelected) p.onPrimary else p.onSurfaceVariant)
                 }
+                if (selectedIndex >= 0) {
+                    if (lastIndex >= 0 && lastCount == strip.childCount && lastIndex != selectedIndex) {
+                        PillFeedback.tick(tabLayout)
+                    }
+                    lastIndex = selectedIndex
+                }
+                lastCount = strip.childCount
             }
         }
         for (i in 0 until strip.childCount) {

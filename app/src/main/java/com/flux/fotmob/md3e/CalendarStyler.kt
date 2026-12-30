@@ -79,6 +79,7 @@ internal object CalendarStyler {
                 else -> null
             } ?: return
             if (cell.background == null || cell.background !== cell.getTag(CELL_BACKGROUND)) {
+                PillFeedback.bindDate(cell)
                 val bg = cellBackground()
                 cell.background = bg
                 cell.setTag(CELL_BACKGROUND, bg)

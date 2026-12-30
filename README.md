@@ -26,6 +26,8 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- Use a Flux Phone-style search field with a dedicated search action, connected results and native history, clear and speech controls.
+- Add light system haptics for day changes, calendar picks, tab strips and grouped filter chips.
 - Style window insets after attachment so opening Search can finish creating its window.
 - Give Following a wider, taller pill and align the News strip to its leading edge.
 - Theme the date picker grid, weekday header, Today action and date selection states.
