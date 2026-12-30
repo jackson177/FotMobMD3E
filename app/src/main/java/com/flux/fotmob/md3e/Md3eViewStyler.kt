@@ -26,8 +26,8 @@ import java.lang.reflect.Proxy
 /**
  * Applies Flux Notes / Flux Weather MD3E styling to FotMob's native Android Views:
  *  - Circular tonal icon containers (`40dp × 40dp`, `surfaceContainer`) for top-right toolbar icons
- *  - Segmented pill `TabLayout` (Today / Yesterday / Tomorrow...) matching Flux Notes (`All | Notes | Lists | Starred`)
- *    with ZERO FotMob green underline!
+ *  - Compact text-only date `TabLayout` (Today / Yesterday / Tomorrow...), preserving FotMob's original date-strip layout.
+ *  - Connected match segments styled from attached RecyclerView fixture rows, rather than guessed drawable names.
  *  - Injected MD3E "Following" card inside the More screen that opens native Following
  *  - Expressive rounded pills, switches, buttons, FABs, bottom sheets, and press-scale animations
  */
@@ -36,6 +36,9 @@ object Md3eViewStyler {
     private const val TAG_KEY = 0x7F7E0002
     private const val TAG_DONE = 1
     private const val TAG_FOLLOWING_ROW = "flux_md3e_following_row"
+    private const val TAG_MATCH_GROUP_HOOK = 0x7F7E0003
+    private const val TAG_MATCH_GROUP_POSITION = 0x7F7E0004
+    private const val TAG_MATCH_ORIGINAL_BACKGROUND = 0x7F7E0005
     private val PRESS_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     fun styleTree(root: View, modulePath: String) {
@@ -61,9 +64,9 @@ object Md3eViewStyler {
 
     fun styleSingle(view: View, p: FluxPalette) {
         if (view.getTag(TAG_KEY) == TAG_DONE) {
-            // Keep segmented TabLayout pills in sync (matches RetainableTabLayout too!)
             if (view.javaClass.name.contains("TabLayout")) {
-                updateSegmentedTabs(view, p)
+                if (isDateTabLayout(view)) updatePlainDateTabs(view, p)
+                else updateSegmentedTabs(view, p)
             }
             return
         }
@@ -94,7 +97,8 @@ object Md3eViewStyler {
 
             // 3. Top-right toolbar icon containers (Calendar, Search, AND 3-dot Overflow!) -> Flux Notes circular tonal pills!
             cls.contains("ActionMenuItemView") || cls.contains("OverflowMenuButton") || isDirectChildOfActionMenu(view) -> {
-                styleToolbarCircleIcon(view, p, dp)
+                // FotMob's Live control is intentionally a pill, not a toolbar circle.
+                if (!isLiveControl(view)) styleToolbarCircleIcon(view, p, dp)
             }
 
             // 4. SwipeRefreshLayout / RecyclerView -> clean darkest surface + clean side inset so TV icons never clip
@@ -105,6 +109,9 @@ object Md3eViewStyler {
                     view.setPadding(side, view.paddingTop, side, view.paddingBottom)
                     view.clipToPadding = false
                 }
+                // Fixture cards are grouped from the actual attached list rows,
+                // not guessed from FotMob's card_top/card_item resource names.
+                installMatchGroupStyler(view, p, dp)
             }
             cls.contains("SwipeRefreshLayout") -> {
                 view.setBackgroundColor(p.background)
@@ -146,9 +153,11 @@ object Md3eViewStyler {
                 attachPressScale(view, 0.96f)
             }
 
-            // 8. TabLayout / RetainableTabLayout (Yesterday | Today | Tomorrow...) -> Flux Notes segmented pill bar
+            // 8. Date navigation remains a compact text strip (FotMob's original
+            // layout); the Flux Notes segmented track is reserved for true filters.
             cls.contains("TabLayout") -> {
-                styleSegmentedTabLayout(view, p, dp)
+                if (isDateTabLayout(view)) stylePlainDateTabLayout(view, p, dp)
+                else styleSegmentedTabLayout(view, p, dp)
             }
 
             // 9. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
@@ -194,18 +203,6 @@ object Md3eViewStyler {
             maybeInjectFollowingCard(view, p, dp)
         }
 
-        // 13. Style Live chip button as a crisp MD3E pill
-        if (view.id != View.NO_ID && (isResourceName(view, "live") && (view is TextView || view is LinearLayout))) {
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(p.surfaceContainerHigh)
-                cornerRadius = dp(999f)
-            }
-            if (view is ViewGroup || (view is TextView && view.text.toString().equals("Live", ignoreCase = true))) {
-                view.background = RippleDrawable(ColorStateList.valueOf(p.ripple), bg, bg)
-            }
-        }
-
         // 14. ONLY remap FotMob brand-green accents inside backgrounds/ripples (never neutral card shades!)
         view.background?.let { remapAccentOnly(it, p) }
 
@@ -234,6 +231,166 @@ object Md3eViewStyler {
                 view.setBackgroundColor(p.background)
             }
         }
+    }
+
+    private fun installMatchGroupStyler(recyclerView: View, p: FluxPalette, dp: (Float) -> Float) {
+        val group = recyclerView as? ViewGroup ?: return
+        if (group.getTag(TAG_MATCH_GROUP_HOOK) == true) return
+        group.setTag(TAG_MATCH_GROUP_HOOK, true)
+
+        val refresh = {
+            group.post { styleAttachedMatchGroups(group, p, dp) }
+        }
+        group.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refresh() }
+
+        // RecyclerView attachment callbacks catch data updates without polling.
+        try {
+            val listenerClass = group.context.classLoader.loadClass(
+                "androidx.recyclerview.widget.RecyclerView\$OnChildAttachStateChangeListener",
+            )
+            val listener = Proxy.newProxyInstance(
+                listenerClass.classLoader,
+                arrayOf(listenerClass),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "onChildViewAttachedToWindow", "onChildViewDetachedFromWindow" -> refresh()
+                    "hashCode" -> 0
+                    "equals" -> false
+                    "toString" -> "FotMobMatchGroupListener"
+                }
+                null
+            }
+            XposedHelpers.callMethod(group, "addOnChildAttachStateChangeListener", listener)
+        } catch (_: Throwable) {
+        }
+        refresh()
+    }
+
+    private fun styleAttachedMatchGroups(recycler: ViewGroup, p: FluxPalette, dp: (Float) -> Float) {
+        val surfaces = mutableListOf<View?>()
+        for (i in 0 until recycler.childCount) {
+            val item = recycler.getChildAt(i)
+            val surface = findFixtureSurface(item, recycler.width, dp)
+            restoreStyledMatchSurfacesExcept(item, surface)
+            surfaces += surface
+        }
+
+        var index = 0
+        while (index < surfaces.size) {
+            if (surfaces[index] == null) {
+                index++
+                continue
+            }
+            val start = index
+            while (index < surfaces.size && surfaces[index] != null) index++
+            val end = index - 1
+            for (position in start..end) {
+                val shapePosition = when {
+                    start == end -> 0 // isolated fixture: all four corners
+                    position == start -> 1 // first fixture: rounded top only
+                    position == end -> 3 // last fixture: rounded bottom only
+                    else -> 2 // middle fixture: square joins
+                }
+                val surface = surfaces[position] ?: continue
+                if (surface.getTag(TAG_MATCH_ORIGINAL_BACKGROUND) == null) {
+                    surface.setTag(TAG_MATCH_ORIGINAL_BACKGROUND, surface.background ?: ColorDrawable(Color.TRANSPARENT))
+                }
+                if (surface.getTag(TAG_MATCH_GROUP_POSITION) == shapePosition) continue
+                surface.setTag(TAG_MATCH_GROUP_POSITION, shapePosition)
+                applyFixtureSegment(surface, p, dp, shapePosition, position != end)
+            }
+        }
+    }
+
+    private fun restoreStyledMatchSurfacesExcept(root: View, keep: View?) {
+        if (root !== keep && root.getTag(TAG_MATCH_GROUP_POSITION) != null) {
+            val original = root.getTag(TAG_MATCH_ORIGINAL_BACKGROUND) as? android.graphics.drawable.Drawable
+            root.background = original ?: ColorDrawable(Color.TRANSPARENT)
+            root.setTag(TAG_MATCH_GROUP_POSITION, null)
+            root.setTag(TAG_MATCH_ORIGINAL_BACKGROUND, null)
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) restoreStyledMatchSurfacesExcept(root.getChildAt(i), keep)
+        }
+    }
+
+    private fun findFixtureSurface(item: View, recyclerWidth: Int, dp: (Float) -> Float): View? {
+        var best: View? = null
+        var bestDepth = -1
+        val minWidth = (recyclerWidth * 0.68f).toInt()
+        val minHeight = dp(36f).toInt()
+        val maxHeight = dp(170f).toInt()
+
+        fun visit(view: View, depth: Int): Pair<Int, Int> {
+            var imageCount = if (view is ImageView && view.visibility == View.VISIBLE) 1 else 0
+            var textCount = if (view is TextView && view.visibility == View.VISIBLE && !view.text.isNullOrBlank()) 1 else 0
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    val counts = visit(view.getChildAt(i), depth + 1)
+                    imageCount += counts.first
+                    textCount += counts.second
+                }
+            }
+            val plausibleRow = view is ViewGroup &&
+                view.width >= minWidth &&
+                view.height in minHeight..maxHeight &&
+                imageCount >= 2 && textCount >= 3
+            if (plausibleRow && depth >= bestDepth) {
+                best = view
+                bestDepth = depth
+            }
+            return imageCount to textCount
+        }
+
+        visit(item, 0)
+        return best
+    }
+
+    private fun applyFixtureSegment(
+        view: View,
+        p: FluxPalette,
+        dp: (Float) -> Float,
+        position: Int,
+        addDivider: Boolean,
+    ) {
+        val radius = dp(22f)
+        val radii = when (position) {
+            0 -> floatArrayOf(radius, radius, radius, radius, radius, radius, radius, radius)
+            1 -> floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            3 -> floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
+            else -> floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        }
+        val fill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(p.surfaceContainer)
+            cornerRadii = radii
+        }
+        val content: android.graphics.drawable.Drawable = if (addDivider) {
+            LayerDrawable(arrayOf(fill, ColorDrawable(p.outlineVariant))).apply {
+                setLayerWidth(1, ViewGroup.LayoutParams.MATCH_PARENT)
+                setLayerHeight(1, dp(1f).toInt().coerceAtLeast(1))
+                setLayerGravity(1, Gravity.BOTTOM)
+                val inset = dp(16f).toInt()
+                setLayerInset(1, inset, 0, inset, 0)
+            }
+        } else fill
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(Color.WHITE)
+            cornerRadii = radii
+        }
+        view.background = RippleDrawable(ColorStateList.valueOf(p.ripple), content, mask)
+    }
+
+    private fun isLiveControl(root: View): Boolean {
+        if (isResourceName(root, "live")) return true
+        if (root is TextView && root.text?.toString()?.trim()?.equals("Live", ignoreCase = true) == true) return true
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                if (isLiveControl(root.getChildAt(i))) return true
+            }
+        }
+        return false
     }
 
     /**
@@ -270,8 +427,73 @@ object Md3eViewStyler {
         attachPressScale(view, 0.90f)
     }
 
+    private fun isDateTabLayout(root: View): Boolean {
+        val labels = mutableListOf<String>()
+        fun collect(view: View) {
+            if (view is TextView) labels += view.text?.toString()?.trim()?.lowercase().orEmpty()
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) collect(view.getChildAt(i))
+            }
+        }
+        collect(root)
+        return labels.any { it == "today" || it == "yesterday" || it == "tomorrow" }
+    }
+
+    private fun stylePlainDateTabLayout(tabLayout: View, p: FluxPalette, dp: (Float) -> Float) {
+        tabLayout.background = ColorDrawable(Color.TRANSPARENT)
+        tabLayout.elevation = 0f
+        tabLayout.setPadding(0, 0, 0, 0)
+        trySetInt(tabLayout, "setSelectedTabIndicatorHeight", 0)
+        trySetInt(tabLayout, "setSelectedTabIndicatorColor", Color.TRANSPARENT)
+        trySetColorStateList(tabLayout, "setTabRippleColor", ColorStateList.valueOf(Color.TRANSPARENT))
+        try {
+            tabLayout.javaClass.getMethod(
+                "setSelectedTabIndicator",
+                android.graphics.drawable.Drawable::class.java,
+            ).invoke(tabLayout, ColorDrawable(Color.TRANSPARENT))
+        } catch (_: Throwable) {
+        }
+        try {
+            val listenerClass = tabLayout.context.classLoader.loadClass(
+                "com.google.android.material.tabs.TabLayout\$OnTabSelectedListener",
+            )
+            val listener = Proxy.newProxyInstance(
+                listenerClass.classLoader,
+                arrayOf(listenerClass),
+            ) { _, _, _ ->
+                tabLayout.post { updatePlainDateTabs(tabLayout, p) }
+                null
+            }
+            tabLayout.javaClass.getMethod("addOnTabSelectedListener", listenerClass).invoke(tabLayout, listener)
+        } catch (_: Throwable) {
+        }
+        tabLayout.post { updatePlainDateTabs(tabLayout, p) }
+        tabLayout.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            tabLayout.post { updatePlainDateTabs(tabLayout, p) }
+        }
+    }
+
+    private fun updatePlainDateTabs(tabLayout: View, p: FluxPalette) {
+        if (tabLayout !is ViewGroup || tabLayout.childCount == 0) return
+        val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
+        val dm = tabLayout.context.resources.displayMetrics
+        val minHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 40f, dm).toInt()
+        val selectedPos = try {
+            XposedHelpers.callMethod(tabLayout, "getSelectedTabPosition") as? Int ?: -1
+        } catch (_: Throwable) {
+            -1
+        }
+        for (i in 0 until strip.childCount) {
+            val tabView = strip.getChildAt(i) ?: continue
+            val selected = i == selectedPos || tabView.isSelected
+            tabView.background = ColorDrawable(Color.TRANSPARENT)
+            tabView.minimumHeight = minHeight
+            styleTabText(tabView, if (selected) p.onSurface else p.onSurfaceVariant, selected)
+        }
+    }
+
     /**
-     * Transforms FotMob's date strip `TabLayout` into a Flux Notes-style segmented
+     * Transforms non-date FotMob `TabLayout` filters into a Flux Notes-style segmented
      * pill control:
      *  - Outer rounded container (`surfaceContainer`, `20dp` radius)
      *  - Completely removes the green underline indicator

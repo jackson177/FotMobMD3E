@@ -13,7 +13,8 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Proper edge-to-edge `navigationBars` inset handling.
 - **In-App MD3E Overhaul**:
   - `CardView` / `MaterialCardView` → `24dp` corners, `0dp` elevation, dynamic `surfaceContainer` fill, subtle `outlineVariant` stroke, press scale feedback.
-  - Match lists → joined segmented groups with rounded outer ends, square inner joins, and fine separators between fixtures.
+  - Match fixtures → connected segmented groups built from attached list rows, with rounded outer ends, square inner joins, and fine separators (rather than guessing list position from reusable drawable names).
+  - Match-date strip → compact text tabs; no oversized segmented pill track or selected chip.
   - `BottomSheet` → `28dp` top rounded corners, `surfaceContainer` fill.
   - `Toolbar` / `AppBarLayout` / `TabLayout` → dynamic `surface` / `primary` / `onSurface`.
   - `Chip` / `MaterialButton` / `FloatingActionButton` / `Switch` → pill shapes, dynamic colors, press-scale spring animations.

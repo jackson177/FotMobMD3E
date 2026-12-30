@@ -16,12 +16,9 @@ import de.robv.android.xposed.XposedBridge
 
 /**
  * Resource-level MD3E overlay for FotMob (`com.mobilefootie.wc2010`):
- *  - Replaces FotMob's segmented match-list card drawables (`card_top*`, `card_item*`,
- *    `card_bottom*`, `card_league_single`, `livematches_league_header_background`) with
- *    true Material 3 Expressive segmented containers:
- *      - Consistent `surfaceContainer` fill for match rows (no checkerboard shades!)
- *      - Slightly lifted `surfaceContainerHigh` for league headers & standalone cards
- *      - 22dp outer corners, square inner joins, subtle inset dividers, and no gaps between rows
+ *  - Gives FotMob fixture drawables a consistent rounded fallback. Actual connected
+ *    fixture groups are applied to attached RecyclerView rows by Md3eViewStyler,
+ *    because the app reuses `card_single` across several match-list layouts.
  *  - Replaces `tab_indicator` with a dynamic `primary` pill (kills FotMob green underline).
  *  - Replaces ONLY the "More" tab icon with Flux Weather's `flux_menu` / `flux_menu_selected`.
  *  - Applies Flux dynamic palette tokens to Material 3 resources.
@@ -52,21 +49,16 @@ object ResHook {
             ColorDrawable(FluxPalette.resolve(res).surfaceContainerLow)
         }
 
-        // 3. Match groups use one continuous container, like Flux Weather's
-        // segmented forecast: only the first and last rows have outer corners.
-        // There is no per-row inset/gap; fine dividers separate adjacent fixtures.
+        // 3. Safe fallback for FotMob fixture backgrounds.
+        // FotMob currently reuses card_single for several fixture layouts, so
+        // resource-only top/middle/bottom assumptions are not reliable. Keep all
+        // fallback drawables visually consistent; the runtime RecyclerView styler
+        // groups the actual attached fixture rows into one segmented surface.
         val outerR = dp(22f)
-        val innerR = dp(2f)
-        val gap = dp(2f).toInt().coerceAtLeast(1) // retained for unrelated standalone row drawables
-        val dividerInset = dp(16f).toInt()
-        val separator = FluxPalette.resolve(res).outlineVariant
-        val topRadii = floatArrayOf(outerR, outerR, outerR, outerR, 0f, 0f, 0f, 0f)
-        val middleRadii = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
-        val bottomRadii = floatArrayOf(0f, 0f, 0f, 0f, outerR, outerR, outerR, outerR)
+        val innerR = dp(3f)
+        val gap = dp(2f).toInt().coerceAtLeast(1)
         val singleRadii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR)
 
-        // League headers remain their own rounded group heading, with a small
-        // breathing gap before the connected fixture segments below.
         safeReplaceDrawable(res, "livematches_league_header_background") {
             val p = FluxPalette.resolve(res)
             md3CardRipple(
@@ -87,54 +79,33 @@ object ResHook {
             )
         }
 
-        // First match: rounded top, square connection to the next segment.
-        safeReplaceDrawable(res, "card_top") {
-            val p = FluxPalette.resolve(res)
-            segmentDrawable(p.surfaceContainer, topRadii, separator, dividerInset, dp(1f).toInt())
-        }
-        safeReplaceDrawable(res, "card_top_clickable") {
-            val p = FluxPalette.resolve(res)
-            md3SegmentRipple(p.surfaceContainer, p.ripple, topRadii, separator, dividerInset, dp(1f).toInt())
-        }
-        safeReplaceDrawable(res, "card_top_selected") {
-            val p = FluxPalette.resolve(res)
-            segmentDrawable(p.secondaryContainer, topRadii, separator, dividerInset, dp(1f).toInt())
-        }
+        fun fixtureFallback(fill: Int, ripple: Int): Drawable = md3CardRipple(
+            fill = fill,
+            ripple = ripple,
+            radii = singleRadii,
+            insetL = 0,
+            insetT = gap,
+            insetR = 0,
+            insetB = gap,
+        )
 
-        // Middle matches share the same surface and stay visually joined.
-        safeReplaceDrawable(res, "card_item") {
-            val p = FluxPalette.resolve(res)
-            segmentDrawable(p.surfaceContainer, middleRadii, separator, dividerInset, dp(1f).toInt())
+        listOf("card_top", "card_item", "card_bottom", "card_single").forEach { name ->
+            safeReplaceDrawable(res, name) {
+                val p = FluxPalette.resolve(res)
+                fixtureFallback(p.surfaceContainer, p.ripple)
+            }
         }
-        safeReplaceDrawable(res, "card_item_clickable") {
-            val p = FluxPalette.resolve(res)
-            md3SegmentRipple(p.surfaceContainer, p.ripple, middleRadii, separator, dividerInset, dp(1f).toInt())
+        listOf("card_top_clickable", "card_item_clickable", "card_bottom_clickable", "card_single_clickable").forEach { name ->
+            safeReplaceDrawable(res, name) {
+                val p = FluxPalette.resolve(res)
+                fixtureFallback(p.surfaceContainer, p.ripple)
+            }
         }
-        safeReplaceDrawable(res, "card_item_selected") {
-            val p = FluxPalette.resolve(res)
-            segmentDrawable(p.secondaryContainer, middleRadii, separator, dividerInset, dp(1f).toInt())
-        }
-
-        // Last match: square connection at the top, rounded bottom edge.
-        safeReplaceDrawable(res, "card_bottom") {
-            val p = FluxPalette.resolve(res)
-            roundedShape(p.surfaceContainer, bottomRadii)
-        }
-        safeReplaceDrawable(res, "card_bottom_clickable") {
-            val p = FluxPalette.resolve(res)
-            md3SegmentRipple(p.surfaceContainer, p.ripple, bottomRadii, null, 0, 0)
-        }
-        safeReplaceDrawable(res, "card_bottom_selected") {
-            val p = FluxPalette.resolve(res)
-            roundedShape(p.secondaryContainer, bottomRadii)
-        }
-        safeReplaceDrawable(res, "card_single") {
-            val p = FluxPalette.resolve(res)
-            roundedShape(p.surfaceContainer, singleRadii)
-        }
-        safeReplaceDrawable(res, "card_single_clickable") {
-            val p = FluxPalette.resolve(res)
-            md3SegmentRipple(p.surfaceContainer, p.ripple, singleRadii, null, 0, 0)
+        listOf("card_top_selected", "card_item_selected", "card_bottom_selected").forEach { name ->
+            safeReplaceDrawable(res, name) {
+                val p = FluxPalette.resolve(res)
+                fixtureFallback(p.secondaryContainer, p.ripple)
+            }
         }
 
         // Misc card & sheet drawables
@@ -166,7 +137,7 @@ object ResHook {
             roundedShape(p.surfaceContainer, floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR))
         }
 
-        // 4. Remove underline indicator completely (date strip now uses Flux Notes segmented pills)
+        // 4. Remove underline indicator; FotMob's date strip remains text-only.
         safeReplaceDrawable(res, "tab_indicator") {
             ColorDrawable(Color.TRANSPARENT)
         }
