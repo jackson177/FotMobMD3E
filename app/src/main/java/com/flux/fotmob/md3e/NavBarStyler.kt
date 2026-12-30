@@ -15,6 +15,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import android.widget.TextView
@@ -136,9 +137,17 @@ object NavBarStyler {
             // measurements out of the weighted fragment column above the bar.
             val labelExtra = (ctx.resources.configuration.fontScale - 1f).coerceAtLeast(0f)
             val barHeight = dp(74f + 17f * labelExtra).toInt()
+            // A transient IME inset can be hundreds of dp. Never feed host
+            // padding back into the height of the weighted main-screen column.
             fun sizeForInsets() {
                 val params = nav.layoutParams ?: return
-                val height = barHeight + nav.paddingTop + nav.paddingBottom
+                val system = nav.rootWindowInsets
+                val bottom = system?.getInsets(WindowInsets.Type.navigationBars() or
+                    WindowInsets.Type.displayCutout())?.bottom ?: 0
+                val height = barHeight + bottom
+                if (system != null && (nav.paddingTop != 0 || nav.paddingBottom != bottom)) {
+                    nav.setPaddingRelative(nav.paddingStart, 0, nav.paddingEnd, bottom)
+                }
                 if (params.height != height) {
                     params.height = height
                     nav.layoutParams = params
@@ -146,7 +155,9 @@ object NavBarStyler {
             }
             nav.minimumHeight = barHeight
             sizeForInsets()
-            nav.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sizeForInsets() }
+            // A padding change need not change the view bounds. Reconcile it
+            // before draw, even if no layout-change callback was delivered.
+            nav.beforeDrawWhileAttached { sizeForInsets() }
         }
 
         // 3. Configure menu: hide Following tab (moved into More menu) + Flux Weather menu icon

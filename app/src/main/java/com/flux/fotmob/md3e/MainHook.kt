@@ -47,6 +47,8 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
         if (lpparam.packageName != TARGET_PKG) return
         XposedBridge.log("FotMobMD3E: hooking $TARGET_PKG")
 
+        SystemFonts.install()
+
         // 1. Capture Application reference and install Activity lifecycle styling
         XposedHelpers.findAndHookMethod(
             Application::class.java,
@@ -128,6 +130,8 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
             if (!decor.isAttachedToWindow || activity.isDestroyed || activity.isFinishing ||
                 decor !== activity.window?.peekDecorView()) return@post
             applyEdgeToEdge(activity, decor)
+            // Re-dispatch insets on return from floating windows and cancelled back gestures.
+            decor.requestApplyInsets()
             Md3eViewStyler.styleTree(decor, modulePath)
             if (decor.getTag(0x7F7E0021) != true) {
                 decor.setTag(0x7F7E0021, true)
@@ -137,7 +141,7 @@ class MainHook : IXposedHookZygoteInit, IXposedHookLoadPackage, IXposedHookInitP
                     pending = true
                     decor.postDelayed({
                         pending = false
-                        if (decor.isAttachedToWindow && !activity.isDestroyed) {
+                        if (decor.isAttachedToWindow && !activity.isDestroyed && !activity.isFinishing && decor.hasWindowFocus()) {
                             Md3eViewStyler.styleTree(decor, modulePath)
                         }
                     }, 60L)

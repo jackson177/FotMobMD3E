@@ -8,7 +8,7 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Keeps FotMob's native **Matches**, **News**, and **Leagues** destinations, plus **More** as the fourth visible tab.
   - Moves **Following** out of the bottom bar into a dedicated MD3E shortcut inside More, while retaining its native destination.
   - Replaces the **More** tab icon with **Flux Weather's** `flux_menu.xml` / `flux_menu_selected.xml` state selector.
-  - Reserves 74dp for the navigation content at default font size, plus FotMob's system inset padding.
+  - Reserves 74dp for the navigation content at default font size, plus the system navigation or cutout inset. Keyboard padding cannot expand the bar.
   - One `56dp × 32dp` selected indicator that expands horizontally from the actual item center (`280ms` emphasized deceleration); no per-frame transform resets or extra item animation.
   - Stable `25dp` icons, `13sp` labels and a `4dp` label gap.
   - Uses the Flux active treatment: a secondary-container pill with a contrasting icon, while the label remains legible below it.
@@ -26,6 +26,7 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- Center league and Following titles across the whole card with room for icons, counts and alerts. Use the device font for FotMob text resources and native labels, preserving weight and italics.
 - League headers join their fixtures. Recognized live minutes get a score pill and animated progress. Visiting Following populates a session-only team strip and standings highlights using loaded team names. A team opens its visible fixture or returns to Following.
 - Match details use larger crests, a tonal scoreboard, connected event rows, rounded player badges and paired stat bars. Crest colors require readable bitmap pixels. Matched fixture and detail names enable a crest transition. Native predictive back stays enabled.
 - Profile headers, career rows, statistics, standings, form indicators and season selectors use Flux styling on supported Android views. News gets rounded feature images, tonal sources and an estimated reading time in the native article reader (220 words per minute). Embedded web pages and custom Compose content keep their own layouts.

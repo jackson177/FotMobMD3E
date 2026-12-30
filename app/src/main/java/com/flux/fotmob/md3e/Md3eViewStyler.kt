@@ -72,6 +72,7 @@ object Md3eViewStyler {
         }
         if (view.getTag(TAG_KEY) == TAG_DONE) return
         view.setTag(TAG_KEY, TAG_DONE)
+        if (view is TextView) SystemFonts.apply(view)
 
         if (view is ViewGroup) stylePageSurface(view, p, dp)
         when {
@@ -324,6 +325,19 @@ object Md3eViewStyler {
                 var header = false
                 if (leagueId != View.NO_ID && row.id == leagueId) {
                     segments.align(row, inset)
+                    // The title is constrained between the crest and a variable
+                    // cluster of actions. Balance its physical bounds after each
+                    // bind, including RTL, count changes and collapsed leagues.
+                    val title = row.findViewById<View>(titleId) as? TextView
+                    if (title != null && title.width > 0 && title.parent === row) {
+                        val limit = (title.width - dp(88f).toInt()).coerceAtLeast(0)
+                        val delta = (row.width - title.left - title.right).coerceIn(-limit, limit)
+                        val left = maxOf(delta, 0)
+                        val right = maxOf(-delta, 0)
+                        if (title.paddingLeft != left || title.paddingRight != right) {
+                            title.setPadding(left, title.paddingTop, right, title.paddingBottom)
+                        }
+                    }
                     if (row.getTag(TAG_MATCH_GROUP_HOOK) != true) {
                         row.setTag(TAG_MATCH_GROUP_HOOK, true)
                         row.elevation = 0f
@@ -332,7 +346,12 @@ object Md3eViewStyler {
                         (row.findViewById<View>(titleId) as? TextView)?.apply {
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                             setTextColor(p.onSurface)
-                            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                            typeface = Typeface.DEFAULT_BOLD
+                            gravity = Gravity.CENTER
+                            textAlignment = View.TEXT_ALIGNMENT_CENTER
+                            includeFontPadding = false
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
                         }
                     }
                 } else if (row is LinearLayout) {
@@ -524,6 +543,7 @@ object Md3eViewStyler {
             if (view.currentTextColor != ink) view.setTextColor(ink)
             if (view.getTag(TAG_TAB_STYLE_HOOK) == null) {
                 view.setTag(TAG_TAB_STYLE_HOOK, true)
+                SystemFonts.apply(view)
                 view.gravity = Gravity.CENTER
                 view.includeFontPadding = false
                 view.setSingleLine()
