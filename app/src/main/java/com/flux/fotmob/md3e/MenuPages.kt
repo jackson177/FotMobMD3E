@@ -147,6 +147,7 @@ internal class MenuPages(private val list: ViewGroup, private val p: FluxPalette
     }
 
     fun styleFollowing() {
+        FollowingTeams.observe(list)
         list.setBackgroundColor(p.surface)
         val padding = segments.edge
         list.setPaddingRelative(padding, list.paddingTop, padding, maxOf(dp(16), list.paddingBottom))

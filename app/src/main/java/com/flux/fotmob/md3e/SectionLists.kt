@@ -130,6 +130,7 @@ internal class SectionLists private constructor(
                 action.setTextColor(p.onSecondaryContainer)
             }
         }
+        SportsMotion.press(row)
         return if (expandable) 2 else 1
     }
 
@@ -157,8 +158,20 @@ internal class SectionLists private constructor(
         } else row
         val inset = dp(12)
         body.setPaddingRelative(inset, inset, inset, inset)
-        title.setTextColor(p.onSurface)
-        row.label("textView_time")?.setTextColor(p.onSurfaceVariant)
+        val hero = row.child("layout_imageContainer") == null
+        styleTitle(title, if (hero) 21f else 16f)
+        title.setLineSpacing(0f, 1.08f)
+        row.child("imageView")?.let { SportsViews.round(it, if (hero) 22 else 14) }
+        val source = row.child("layout_source") ?: row.child("newsSourceIcon")?.parent as? View
+        if (source is LinearLayout && source.orientation == LinearLayout.HORIZONTAL) {
+            source.background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(p.secondaryContainer)
+            }
+            source.setPaddingRelative(dp(7), dp(3), dp(7), dp(3))
+            row.label("textView_time")?.setTextColor(p.onSecondaryContainer)
+        } else row.label("textView_time")?.setTextColor(p.onSurfaceVariant)
+        SportsMotion.press(row)
         return 1
     }
 

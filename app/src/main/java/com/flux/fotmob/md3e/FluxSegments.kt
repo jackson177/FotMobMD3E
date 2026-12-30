@@ -10,8 +10,9 @@ import android.view.ViewGroup
 import kotlin.math.roundToInt
 
 /** Flux Phone Recents geometry, including the reference's 3dp row spacing. */
-internal class FluxSegments(host: View, private val p: FluxPalette) {
+internal class FluxSegments(host: View, private val p: FluxPalette, private val contentHeight: Int = 76) {
     private class Binding(val bottomPadding: Int) {
+        var color = 0
         var position = -1
         var drawable: InsetDrawable? = null
     }
@@ -21,8 +22,8 @@ internal class FluxSegments(host: View, private val p: FluxPalette) {
     val edge = px(14)
     val avatar = px(54)
     val gap = px(3)
-    private val minHeight = px(76) + gap
-    private val outer = px(27).toFloat()
+    private val minHeight = px(contentHeight) + gap
+    private val outer = px(minOf(27, contentHeight / 2)).toFloat()
     private val inner = px(4).toFloat()
 
     fun align(view: View, existingInset: Int) {
@@ -34,7 +35,7 @@ internal class FluxSegments(host: View, private val p: FluxPalette) {
         view.layoutParams = lp
     }
 
-    fun bind(row: View, first: Boolean, last: Boolean, fixedHeight: Boolean = false): Boolean {
+    fun bind(row: View, first: Boolean, last: Boolean, fixedHeight: Boolean = false, color: Int = p.surfaceContainer): Boolean {
         val binding = row.getTag(BINDING) as? Binding ?: Binding(row.paddingBottom).also {
             row.setTag(BINDING, it)
             row.elevation = 0f
@@ -44,14 +45,15 @@ internal class FluxSegments(host: View, private val p: FluxPalette) {
             }
         }
         val position = (if (first) 1 else 0) + (if (last) 2 else 0)
-        if (position == binding.position && row.background === binding.drawable) return false
+        if (position == binding.position && color == binding.color && row.background === binding.drawable) return false
         val top = if (first) outer else inner
         val bottom = if (last) outer else inner
         fun fill(color: Int) = GradientDrawable().apply {
             setColor(color)
             cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
         }
-        val base = fill(p.surfaceContainer)
+        val base = fill(color)
+        binding.color = color
         val shape = if (row.isClickable && row.foreground == null) {
             RippleDrawable(ColorStateList.valueOf(p.ripple), base, fill(Color.WHITE))
         } else base

@@ -26,6 +26,9 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
 ## UI changes
+- League headers join their fixtures. Recognized live minutes get a score pill and animated progress. Visiting Following populates a session-only team strip and standings highlights using loaded team names. A team opens its visible fixture or returns to Following.
+- Match details use larger crests, a tonal scoreboard, connected event rows, rounded player badges and paired stat bars. Crest colors require readable bitmap pixels. Matched fixture and detail names enable a crest transition. Native predictive back stays enabled.
+- Profile headers, career rows, statistics, standings, form indicators and season selectors use Flux styling on supported Android views. News gets rounded feature images, tonal sources and an estimated reading time in the native article reader (220 words per minute). Embedded web pages and custom Compose content keep their own layouts.
 - Standard FotMob notifications use the regular Expressive Icons 32 v11 FotMob foreground for the generic status logo and a wallpaper-tinted monochrome badge in the free large-icon slot. Android controls the status tint and may repeat the small icon in the shade. Existing large images, event-specific small icons and custom layouts are preserved.
 - Group news stories, league entries, settings and notification preferences into connected cards. Section headers and carousels stay separate.
 - Use 26dp crests and 14sp team names in fixture rows. Inset the media icons further on the last row of each section.

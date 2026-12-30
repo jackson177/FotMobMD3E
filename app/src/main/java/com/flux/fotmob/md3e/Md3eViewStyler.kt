@@ -143,6 +143,7 @@ object Md3eViewStyler {
                     MenuPages(view, p).styleFollowing()
                 } else if (!SectionLists.installFeed(view, p)) {
                     installMatchGroupStyler(view, p, dp)
+                    SportsRows.install(view, p)
                 }
             }
             cls.contains("SwipeRefreshLayout") -> {
@@ -225,6 +226,7 @@ object Md3eViewStyler {
         }
 
         if (match) MatchPage.style(view, p, dp)
+        SportsViews.style(view, p)
 
         // 12. Inject "Following" MD3E shortcut card at the top of the More screen
         if (view is ViewGroup && isMoreScreenContainer(view)) {
@@ -271,6 +273,7 @@ object Md3eViewStyler {
         val headerId = recycler.hostId("header")
         val sepId = recycler.hostId("sep")
         val segments = FluxSegments(recycler, p)
+        val headers = FluxSegments(recycler, p, 48)
         val leagueId = recycler.hostId("leagueContent")
         val titleId = recycler.hostId("textView_name")
         val inset = recycler.paddingStart
@@ -281,6 +284,7 @@ object Md3eViewStyler {
 
         fun decorate(surface: View, first: Boolean, last: Boolean) {
             if (!segments.bind(surface, first, last, fixedHeight = true)) return
+            SportsMotion.fixture(surface)
             val size = (dp(26f) + 0.5f).toInt()
             for (id in crestIds) {
                 val crest = surface.findViewById<View>(id) as? ImageView ?: continue
@@ -310,6 +314,7 @@ object Md3eViewStyler {
         // Check attached rows only. Don't depend on a named RecyclerView listener
         // surviving R8 or touch the surfaces of nested lists in pager pages.
         recycler.beforeDrawWhileAttached {
+            var league: View? = null
             var previous: View? = null
             var first = true
             for (i in 0 until recycler.childCount) {
@@ -323,8 +328,7 @@ object Md3eViewStyler {
                         row.setTag(TAG_MATCH_GROUP_HOOK, true)
                         row.elevation = 0f
                         row.minimumHeight = dp(48f).toInt()
-                        row.background = RippleDrawable(ColorStateList.valueOf(p.ripple), null,
-                            GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(24f) })
+                        SportsMotion.league(row)
                         (row.findViewById<View>(titleId) as? TextView)?.apply {
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                             setTextColor(p.onSurface)
@@ -352,10 +356,14 @@ object Md3eViewStyler {
                 }
                 surface?.let { segments.align(it, inset + row.paddingStart) }
                 previous?.let { decorate(it, first, header || surface == null) }
-                first = previous == null || header
+                val joined = surface != null && !header
+                league?.let { headers.bind(it, true, !joined, color = p.surfaceContainerHigh) }
+                first = (previous == null && league == null) || header
+                league = if (leagueId > 0 && row.id == leagueId) row else null
                 previous = surface
             }
             previous?.let { decorate(it, first, true) }
+            league?.let { headers.bind(it, true, true, color = p.surfaceContainerHigh) }
         }
     }
 
