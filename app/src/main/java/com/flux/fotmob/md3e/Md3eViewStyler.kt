@@ -75,6 +75,7 @@ object Md3eViewStyler {
 
         if (view is ViewGroup) stylePageSurface(view, p, dp)
         when {
+            view is android.widget.ScrollView -> SectionLists.installSettings(view, p)
             view is ViewGroup && isResourceName(view, "layout_searchContainer") -> {
                 SearchStyler.install(view, p)
             }
@@ -140,7 +141,7 @@ object Md3eViewStyler {
             view is ViewGroup && cls.contains("RecyclerView") -> {
                 if (MenuPages.isFollowingList(view)) {
                     MenuPages(view, p).styleFollowing()
-                } else {
+                } else if (!SectionLists.installFeed(view, p)) {
                     installMatchGroupStyler(view, p, dp)
                 }
             }
@@ -186,7 +187,7 @@ object Md3eViewStyler {
             }
 
             // 9. Switches (SwitchMaterial / SwitchCompat) -> dynamic M3 track & thumb colors
-            cls.contains("SwitchMaterial") || cls.contains("SwitchCompat") -> {
+            cls.contains("SwitchMaterial") || cls.contains("SwitchCompat") || cls.endsWith(".MaterialSwitch") -> {
                 if (view is CompoundButton) {
                     val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
                     trySetColorStateList(
@@ -273,6 +274,38 @@ object Md3eViewStyler {
         val leagueId = recycler.hostId("leagueContent")
         val titleId = recycler.hostId("textView_name")
         val inset = recycler.paddingStart
+        val crestIds = listOf("imageView_teamLogoHome", "imageView_teamLogoAway").map { recycler.hostId(it) }
+        val teamIds = listOf("textView_homeTeam", "textView_awayTeam", "textView_teamNameHome",
+            "textView_teamNameAway").map { recycler.hostId(it) }
+        val tvId = recycler.hostId("imageView_tvListing")
+
+        fun decorate(surface: View, first: Boolean, last: Boolean) {
+            if (!segments.bind(surface, first, last, fixedHeight = true)) return
+            val size = (dp(26f) + 0.5f).toInt()
+            for (id in crestIds) {
+                val crest = surface.findViewById<View>(id) as? ImageView ?: continue
+                if (crest.layoutParams.width != size || crest.layoutParams.height != size) {
+                    crest.layoutParams = crest.layoutParams.apply {
+                        width = size
+                        height = size
+                    }
+                }
+            }
+            for (id in teamIds) {
+                val team = surface.findViewById<View>(id) as? TextView ?: continue
+                team.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            }
+            // The TV, audio and alert icons share one end-aligned strip. Keep
+            // the strip inside the 27dp corner even when only one icon is visible.
+            val tools = surface.findViewById<View>(tvId)?.parent as? LinearLayout ?: return
+            val lp = tools.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+            val end = dp(if (last) 18f else 14f).toInt()
+            if (lp.marginEnd != end) {
+                lp.marginEnd = end
+                tools.layoutParams = lp
+            }
+            tools.setPaddingRelative(tools.paddingStart, tools.paddingTop, tools.paddingEnd, dp(8f).toInt())
+        }
 
         // Check attached rows only. Don't depend on a named RecyclerView listener
         // surviving R8 or touch the surfaces of nested lists in pager pages.
@@ -318,11 +351,11 @@ object Md3eViewStyler {
                     }
                 }
                 surface?.let { segments.align(it, inset + row.paddingStart) }
-                previous?.let { segments.bind(it, first, header || surface == null, fixedHeight = true) }
+                previous?.let { decorate(it, first, header || surface == null) }
                 first = previous == null || header
                 previous = surface
             }
-            previous?.let { segments.bind(it, first, true, fixedHeight = true) }
+            previous?.let { decorate(it, first, true) }
         }
     }
 
