@@ -325,30 +325,29 @@ object Md3eViewStyler {
                 var header = false
                 if (leagueId != View.NO_ID && row.id == leagueId) {
                     segments.align(row, inset)
-                    // The title is constrained between the crest and a variable
-                    // cluster of actions. Balance its physical bounds after each
-                    // bind, including RTL, count changes and collapsed leagues.
-                    val title = row.findViewById<View>(titleId) as? TextView
-                    if (title != null && title.width > 0 && title.parent === row) {
-                        val limit = (title.width - dp(88f).toInt()).coerceAtLeast(0)
-                        val delta = (row.width - title.left - title.right).coerceIn(-limit, limit)
-                        val left = maxOf(delta, 0)
-                        val right = maxOf(-delta, 0)
-                        if (title.paddingLeft != left || title.paddingRight != right) {
-                            title.setPadding(left, title.paddingTop, right, title.paddingBottom)
+                    // Center on the painted card, excluding the gap before the first match.
+                    // Use layout bounds so a recycled row never accumulates offsets.
+                    if (row is ViewGroup && row.height > headers.gap) {
+                        val center = (row.height - headers.gap) / 2f
+                        for (index in 0 until row.childCount) {
+                            val child = row.getChildAt(index)
+                            if (child.visibility != View.VISIBLE || (child !is TextView && child !is ImageView)) continue
+                            val offset = kotlin.math.round(center - (child.top + child.bottom) / 2f)
+                            if (child.translationY != offset) child.translationY = offset
                         }
                     }
                     if (row.getTag(TAG_MATCH_GROUP_HOOK) != true) {
                         row.setTag(TAG_MATCH_GROUP_HOOK, true)
                         row.elevation = 0f
                         row.minimumHeight = dp(48f).toInt()
+                        row.setPaddingRelative(row.paddingStart, 0, row.paddingEnd, 0)
                         SportsMotion.league(row)
                         (row.findViewById<View>(titleId) as? TextView)?.apply {
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                             setTextColor(p.onSurface)
                             typeface = Typeface.DEFAULT_BOLD
-                            gravity = Gravity.CENTER
-                            textAlignment = View.TEXT_ALIGNMENT_CENTER
+                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                            textAlignment = View.TEXT_ALIGNMENT_GRAVITY
                             includeFontPadding = false
                             maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
