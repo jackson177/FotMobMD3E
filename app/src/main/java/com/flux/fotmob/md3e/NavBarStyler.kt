@@ -27,7 +27,7 @@ import java.lang.ref.WeakReference
  * Restyles FotMob's Material `BottomNavigationView` and `NavigationRailView`:
  *  - Clean 4-tab layout: Matches | News | Leagues | More (Menu)
  *  - Moves "Following" (`navigation_favorites`) into the More menu ([openFavorites]).
- *  - Compact Flux Weather / Google MD3 height (`8dp` top/bottom padding + nav bar inset).
+ *  - Compact M3 Expressive navigation height (`64dp` content + the system navigation inset).
  *  - SINGLE crisp Google-style indicator animation: pill expands from the center of the
  *    selected tab outward to full width (`64dp × 32dp`) — no double animation, no sliding!
  *  - Uses Flux Weather's `flux_menu` / `flux_menu_selected` for the More/Menu tab.
@@ -128,11 +128,16 @@ object NavBarStyler {
         tryInvoke(nav, "setLabelVisibilityMode", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(1 /* LABELED */))
         tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(24f).toInt()))
         tryInvoke(nav, "setItemPaddingTop", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(6f).toInt()))
-        tryInvoke(nav, "setItemPaddingBottom", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(4f).toInt()))
+        tryInvoke(nav, "setItemPaddingBottom", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(6f).toInt()))
+        // Do not let the selected tab translate or resize the other navigation items.
+        tryInvoke(nav, "setItemHorizontalTranslationEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(false))
 
-        // Compact Flux Weather / Google MD3 height (no bloated minimumHeight!)
+        // M3 Expressive navigation content is 64dp. The system gesture area is
+        // added once, as bottom padding, rather than becoming extra content height.
         if (isBottomNav(nav)) {
             nav.minimumHeight = 0
+            val baseLeft = nav.paddingLeft
+            val baseRight = nav.paddingRight
             nav.setOnApplyWindowInsetsListener { v, insets ->
                 val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
                     insets.getInsets(WindowInsets.Type.navigationBars()).bottom
@@ -140,7 +145,14 @@ object NavBarStyler {
                     @Suppress("DEPRECATION")
                     insets.systemWindowInsetBottom
                 }
-                v.setPadding(v.paddingLeft, dp(6f).toInt(), v.paddingRight, bottomInset + dp(4f).toInt())
+                val contentHeight = dp(64f).toInt()
+                v.setPadding(baseLeft, 0, baseRight, bottomInset)
+                val desiredHeight = contentHeight + bottomInset
+                val lp = v.layoutParams
+                if (lp != null && lp.height != desiredHeight) {
+                    lp.height = desiredHeight
+                    v.layoutParams = lp
+                }
                 insets
             }
             nav.requestApplyInsets()
@@ -151,7 +163,7 @@ object NavBarStyler {
 
         // 4. Attach SINGLE center-expand pill indicator (Google MD3 standard)
         if (isBottomNav(nav) && nav is ViewGroup) {
-            attachCenterExpandPill(nav, p, dp(32f), dp(64f))
+            attachCenterExpandPill(nav, p, dp(32f), dp(56f))
         } else if (isNavRail(nav)) {
             tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(true))
             tryInvoke(nav, "setItemActiveIndicatorColor", arrayOf(ColorStateList::class.java), arrayOf(ColorStateList.valueOf(p.secondaryContainer)))
@@ -204,47 +216,76 @@ object NavBarStyler {
         fun visibleChildren(): List<View> {
             val out = mutableListOf<View>()
             for (i in 0 until menuView.childCount) {
-                val c = menuView.getChildAt(i)
-                if (c != null && c.visibility == View.VISIBLE) out.add(c)
+                val child = menuView.getChildAt(i)
+                if (child.visibility == View.VISIBLE) out.add(child)
             }
             return out
         }
 
-        fun visibleSelectedIndex(visible: List<View>): Int {
+        fun selectedIndex(visible: List<View>): Int {
             for (i in visible.indices) {
-                val c = visible[i]
-                if (c.isSelected || c.isActivated || isItemChecked(c)) return i
+                val child = visible[i]
+                if (child.isSelected || child.isActivated || isItemChecked(child)) return i
             }
             return 0
         }
 
-        val initialVisible = visibleChildren()
-        var lastSelected = visibleSelectedIndex(initialVisible)
-        pillDrawable.snapTo(lastSelected, initialVisible.size.coerceAtLeast(1))
+        val initial = visibleChildren()
+        var lastSelected = selectedIndex(initial)
+        var lastCount = initial.size.coerceAtLeast(1)
+        pillDrawable.snapTo(lastSelected, lastCount)
 
         menuView.background = pillDrawable
         menuView.clipChildren = false
         menuView.clipToPadding = false
+        // Selection should not trigger a second layout-transition animation.
+        menuView.layoutTransition = null
 
-        val syncLayout = {
+        val syncSelection = {
             val visible = visibleChildren()
             val count = visible.size.coerceAtLeast(1)
-            val idx = visibleSelectedIndex(visible)
+            val index = selectedIndex(visible)
             pillDrawable.isRtl = nav.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            findFirstIconCenterY(menuView, visible)?.let { cy ->
-                pillDrawable.centerY = cy
-            }
-            if (idx != lastSelected) {
-                lastSelected = idx
-                pillDrawable.expandAt(idx, count)
+            findFirstIconCenterY(menuView, visible)?.let { pillDrawable.centerY = it }
+
+            if (count != lastCount) {
+                lastCount = count
+                lastSelected = index
+                pillDrawable.snapTo(index, count)
                 styleNavItems(nav, p)
-            } else {
-                pillDrawable.snapTo(idx, count)
+            } else if (index != lastSelected) {
+                lastSelected = index
+                // Cancel any framework item/label motion so the expanding pill is
+                // the only visible selection animation.
+                visible.forEach { cancelItemMotion(it) }
+                pillDrawable.expandAt(index, count)
+                styleNavItems(nav, p)
             }
         }
 
-        menuView.viewTreeObserver.addOnGlobalLayoutListener {
-            syncLayout()
+        // Pre-draw catches selection changes whether they came from a tap or a
+        // programmatic menu update, without attaching another click listener.
+        menuView.viewTreeObserver.addOnPreDrawListener {
+            visibleChildren().forEach { resetItemTransforms(it) }
+            syncSelection()
+            true
+        }
+    }
+
+    private fun cancelItemMotion(root: View) {
+        root.animate().cancel()
+        root.clearAnimation()
+        root.translationX = 0f
+        resetItemTransforms(root)
+    }
+
+    private fun resetItemTransforms(root: View) {
+        root.translationX = 0f
+        root.translationY = 0f
+        root.scaleX = 1f
+        root.scaleY = 1f
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) resetItemTransforms(root.getChildAt(i))
         }
     }
 
@@ -276,6 +317,8 @@ object NavBarStyler {
                 if (isActive) Typeface.BOLD else Typeface.NORMAL,
             )
             root.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            root.scaleX = 1f
+            root.scaleY = 1f
             return
         }
         if (root is ViewGroup) {
@@ -373,7 +416,7 @@ object NavBarStyler {
             tabIndex = index.coerceIn(0, tabCount - 1)
             fraction = 0f
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 220L
+                duration = 280L
                 interpolator = EMPHASIZED_DECEL
                 addUpdateListener { va ->
                     fraction = va.animatedValue as Float
@@ -393,8 +436,9 @@ object NavBarStyler {
             val cy = centerY ?: (b.top + pillHeight / 2f + (b.height() * 0.14f))
             val radius = pillHeight / 2f
 
-            val alpha = ((0.35f + 0.65f * fraction).coerceIn(0f, 1f) * Color.alpha(baseColor)).toInt()
-            paint.color = Color.argb(alpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+            // Keep opacity constant: the sole transition is the pill expanding
+            // horizontally from its own center, like Google's navigation indicator.
+            paint.color = baseColor
 
             rect.set(cx - width / 2f, cy - radius, cx + width / 2f, cy + radius)
             canvas.drawRoundRect(rect, radius, radius, paint)

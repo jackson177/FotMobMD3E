@@ -8,6 +8,8 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.view.Gravity
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import de.robv.android.xposed.XposedBridge
@@ -19,7 +21,7 @@ import de.robv.android.xposed.XposedBridge
  *    true Material 3 Expressive segmented containers:
  *      - Consistent `surfaceContainer` fill for match rows (no checkerboard shades!)
  *      - Slightly lifted `surfaceContainerHigh` for league headers & standalone cards
- *      - 24dp outer corners, 6dp inner corners, clean vertical gap showing `surface`
+ *      - 22dp outer corners, square inner joins, subtle inset dividers, and no gaps between rows
  *  - Replaces `tab_indicator` with a dynamic `primary` pill (kills FotMob green underline).
  *  - Replaces ONLY the "More" tab icon with Flux Weather's `flux_menu` / `flux_menu_selected`.
  *  - Applies Flux dynamic palette tokens to Material 3 resources.
@@ -50,94 +52,89 @@ object ResHook {
             ColorDrawable(FluxPalette.resolve(res).surfaceContainerLow)
         }
 
-        // 3. Connected segmented cards (exact Flux Forecast "Day by day" style):
-        //    20dp outer corners, 4dp inner corners, crisp 2dp gap showing background!
-        //    0dp horizontal inset inside drawables so TV/bell icons never clip.
-        val outerR = dp(20f)
-        val innerR = dp(4f)
-        val gap = dp(2f).toInt().coerceAtLeast(1)
+        // 3. Match groups use one continuous container, like Flux Weather's
+        // segmented forecast: only the first and last rows have outer corners.
+        // There is no per-row inset/gap; fine dividers separate adjacent fixtures.
+        val outerR = dp(22f)
+        val innerR = dp(2f)
+        val gap = dp(2f).toInt().coerceAtLeast(1) // retained for unrelated standalone row drawables
+        val dividerInset = dp(16f).toInt()
+        val separator = FluxPalette.resolve(res).outlineVariant
+        val topRadii = floatArrayOf(outerR, outerR, outerR, outerR, 0f, 0f, 0f, 0f)
+        val middleRadii = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val bottomRadii = floatArrayOf(0f, 0f, 0f, 0f, outerR, outerR, outerR, outerR)
+        val singleRadii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR)
 
-        // League / group header (top of card) — lifted tonal header
+        // League headers remain their own rounded group heading, with a small
+        // breathing gap before the connected fixture segments below.
         safeReplaceDrawable(res, "livematches_league_header_background") {
             val p = FluxPalette.resolve(res)
             md3CardRipple(
                 fill = p.surfaceContainerHigh,
                 ripple = p.ripple,
-                radii = floatArrayOf(outerR, outerR, outerR, outerR, innerR, innerR, innerR, innerR),
-                insetL = 0, insetT = gap * 2, insetR = 0, insetB = gap,
+                radii = singleRadii,
+                insetL = 0, insetT = dp(2f).toInt(), insetR = 0, insetB = dp(8f).toInt(),
             )
         }
 
-        // Standalone collapsed league header (all corners rounded)
         safeReplaceDrawable(res, "card_league_single") {
             val p = FluxPalette.resolve(res)
             md3CardRipple(
                 fill = p.surfaceContainerHigh,
                 ripple = p.ripple,
-                radii = floatArrayOf(outerR, outerR, outerR, outerR, outerR, outerR, outerR, outerR),
-                insetL = 0, insetT = gap * 2, insetR = 0, insetB = gap * 2,
+                radii = singleRadii,
+                insetL = 0, insetT = dp(2f).toInt(), insetR = 0, insetB = dp(2f).toInt(),
             )
         }
 
-        // Match / inner rows — FotMob reuses card_top* for middle rows, so keep inner corners crisp (4dp)
+        // First match: rounded top, square connection to the next segment.
         safeReplaceDrawable(res, "card_top") {
             val p = FluxPalette.resolve(res)
-            InsetDrawable(
-                roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
-                0, gap, 0, gap,
-            )
+            segmentDrawable(p.surfaceContainer, topRadii, separator, dividerInset, dp(1f).toInt())
         }
         safeReplaceDrawable(res, "card_top_clickable") {
             val p = FluxPalette.resolve(res)
-            md3CardRipple(
-                fill = p.surfaceContainer,
-                ripple = p.ripple,
-                radii = floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR),
-                insetL = 0, insetT = gap, insetR = 0, insetB = gap,
-            )
+            md3SegmentRipple(p.surfaceContainer, p.ripple, topRadii, separator, dividerInset, dp(1f).toInt())
         }
         safeReplaceDrawable(res, "card_top_selected") {
             val p = FluxPalette.resolve(res)
-            InsetDrawable(
-                roundedShape(p.secondaryContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
-                0, gap, 0, gap,
-            )
+            segmentDrawable(p.secondaryContainer, topRadii, separator, dividerInset, dp(1f).toInt())
         }
 
-        // Card middle item (non-clickable & clickable)
+        // Middle matches share the same surface and stay visually joined.
         safeReplaceDrawable(res, "card_item") {
             val p = FluxPalette.resolve(res)
-            InsetDrawable(
-                roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR)),
-                0, gap, 0, gap,
-            )
+            segmentDrawable(p.surfaceContainer, middleRadii, separator, dividerInset, dp(1f).toInt())
         }
         safeReplaceDrawable(res, "card_item_clickable") {
             val p = FluxPalette.resolve(res)
-            md3CardRipple(
-                fill = p.surfaceContainer,
-                ripple = p.ripple,
-                radii = floatArrayOf(innerR, innerR, innerR, innerR, innerR, innerR, innerR, innerR),
-                insetL = 0, insetT = gap, insetR = 0, insetB = gap,
-            )
+            md3SegmentRipple(p.surfaceContainer, p.ripple, middleRadii, separator, dividerInset, dp(1f).toInt())
+        }
+        safeReplaceDrawable(res, "card_item_selected") {
+            val p = FluxPalette.resolve(res)
+            segmentDrawable(p.secondaryContainer, middleRadii, separator, dividerInset, dp(1f).toInt())
         }
 
-        // Card bottom (non-clickable & clickable) — 20dp rounded bottom caps off the league card
+        // Last match: square connection at the top, rounded bottom edge.
         safeReplaceDrawable(res, "card_bottom") {
             val p = FluxPalette.resolve(res)
-            InsetDrawable(
-                roundedShape(p.surfaceContainer, floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR)),
-                0, gap, 0, gap * 2,
-            )
+            roundedShape(p.surfaceContainer, bottomRadii)
         }
         safeReplaceDrawable(res, "card_bottom_clickable") {
             val p = FluxPalette.resolve(res)
-            md3CardRipple(
-                fill = p.surfaceContainer,
-                ripple = p.ripple,
-                radii = floatArrayOf(innerR, innerR, innerR, innerR, outerR, outerR, outerR, outerR),
-                insetL = 0, insetT = gap, insetR = 0, insetB = gap * 2,
-            )
+            md3SegmentRipple(p.surfaceContainer, p.ripple, bottomRadii, null, 0, 0)
+        }
+        safeReplaceDrawable(res, "card_bottom_selected") {
+            val p = FluxPalette.resolve(res)
+            roundedShape(p.secondaryContainer, bottomRadii)
+        }
+        safeReplaceDrawable(res, "card_single") {
+            val p = FluxPalette.resolve(res)
+            roundedShape(p.surfaceContainer, singleRadii)
+        }
+        safeReplaceDrawable(res, "card_single_clickable") {
+            val p = FluxPalette.resolve(res)
+            md3SegmentRipple(p.surfaceContainer, p.ripple, singleRadii, null, 0, 0)
         }
 
         // Misc card & sheet drawables
@@ -182,8 +179,9 @@ object ResHook {
             "bottom_sheet_corner_radius" to 28f,
             "bottomsheet_corner_radius" to 28f,
             "m3_bottom_sheet_shape_corner_size" to 28f,
+            "m3_comp_nav_bar_container_height" to 64f,
             "m3_comp_nav_bar_active_indicator_height" to 32f,
-            "m3_comp_nav_bar_active_indicator_width" to 64f,
+            "m3_comp_nav_bar_active_indicator_width" to 56f,
             "m3_comp_nav_bar_active_indicator_shape" to 16f,
             "m3_comp_search_bar_container_height" to 52f,
             "m3_comp_filled_button_container_shape" to 26f,
@@ -277,6 +275,36 @@ object ResHook {
             setColor(fill)
             cornerRadii = radii
         }
+    }
+
+    private fun segmentDrawable(
+        fill: Int,
+        radii: FloatArray,
+        dividerColor: Int?,
+        dividerInset: Int,
+        dividerHeight: Int,
+    ): Drawable {
+        val shape = roundedShape(fill, radii)
+        if (dividerColor == null || dividerHeight <= 0) return shape
+        return LayerDrawable(arrayOf(shape, ColorDrawable(dividerColor))).apply {
+            setLayerWidth(1, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            setLayerHeight(1, dividerHeight)
+            setLayerGravity(1, Gravity.BOTTOM)
+            setLayerInset(1, dividerInset, 0, dividerInset, 0)
+        }
+    }
+
+    private fun md3SegmentRipple(
+        fill: Int,
+        ripple: Int,
+        radii: FloatArray,
+        dividerColor: Int?,
+        dividerInset: Int,
+        dividerHeight: Int,
+    ): Drawable {
+        val content = segmentDrawable(fill, radii, dividerColor, dividerInset, dividerHeight)
+        val mask = roundedShape(Color.WHITE, radii)
+        return RippleDrawable(ColorStateList.valueOf(ripple), content, mask)
     }
 
     private fun md3CardRipple(

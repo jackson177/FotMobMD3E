@@ -7,11 +7,13 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
 - **Bottom Navigation & Navigation Rail (MD3E + Flux Weather Dock)**:
   - Keeps FotMob's original **Matches**, **News**, **Leagues**, and **Following** icons (using their built-in filled `*_active` / unfilled `*_inactive` state selectors).
   - Replaces the **More** tab icon with **Flux Weather's** `flux_menu.xml` (unselected) and `flux_menu_selected.xml` (selected/filled).
-  - Animated sliding & morphing pill indicator (`32dp` height, width morphs `64dp + 16dp * |sin(progress * PI)|`, `280ms` M3 Emphasized Decelerate curve) in `secondaryContainer`.
-  - `1.06×` icon pop animation (`150ms`) and bold `onSurface` active label.
-  - Proper edge-to-edge `navigationBars` inset padding.
+  - Compact M3 Expressive `64dp` navigation content height, with the system navigation inset added once below it.
+  - A single `56dp × 32dp` selected indicator that expands horizontally from the tab center (`280ms` emphasized deceleration); framework item-motion is suppressed to avoid a second animation.
+  - Stable `24dp` icons, `12sp` labels, and M3 Expressive `6dp` top/bottom item padding.
+  - Proper edge-to-edge `navigationBars` inset handling.
 - **In-App MD3E Overhaul**:
   - `CardView` / `MaterialCardView` → `24dp` corners, `0dp` elevation, dynamic `surfaceContainer` fill, subtle `outlineVariant` stroke, press scale feedback.
+  - Match lists → joined segmented groups with rounded outer ends, square inner joins, and fine separators between fixtures.
   - `BottomSheet` → `28dp` top rounded corners, `surfaceContainer` fill.
   - `Toolbar` / `AppBarLayout` / `TabLayout` → dynamic `surface` / `primary` / `onSurface`.
   - `Chip` / `MaterialButton` / `FloatingActionButton` / `Switch` → pill shapes, dynamic colors, press-scale spring animations.
