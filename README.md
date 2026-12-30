@@ -1,4 +1,4 @@
-# FotMob MD3E 1.6.3 (LSPosed Module)
+# FotMob MD3E (LSPosed Module)
 
 LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on `246.18987.20261214.rc`) with **Material 3 Expressive (MD3E)** styling inspired by **Flux Weather** and **Flux Files**.
 
@@ -10,13 +10,13 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Replaces the **More** tab icon with **Flux Weather's** `flux_menu.xml` / `flux_menu_selected.xml` state selector.
   - Preserves FotMob's native `BottomNavigationView` wrap-content sizing and inset handling.
   - One `56dp × 32dp` selected indicator that expands horizontally from the actual item center (`280ms` emphasized deceleration); no per-frame transform resets or extra item animation.
-  - Stable `24dp` icons, `12sp` labels, and compact `4dp` top/bottom item padding.
-  - Uses the Flux active treatment: a light primary pill with a dark icon, while the label remains legible below it.
+  - Stable `24dp` icons, `12sp` labels, and a centered column with a `3dp` label gap.
+  - Uses the Flux active treatment: a secondary-container pill with a contrasting icon, while the label remains legible below it.
   - Leaves FotMob's native system-bar/inset policy intact to avoid double-applying navigation-bar insets.
 - **In-App MD3E Overhaul**:
   - Preserves FotMob's native window-inset and bottom-navigation sizing; no forced bar height or replacement insets listener.
   - `CardView` / `MaterialCardView` → `24dp` corners, `0dp` elevation, dynamic `surfaceContainer` fill, subtle `outlineVariant` stroke, press scale feedback.
-  - Match fixtures → connected segmented groups using FotMob's exact `layout_matchLine` / `liveLineWrapper` view IDs, with rounded outer ends, square inner joins, and fine separators.
+  - Match fixtures → connected segmented groups using FotMob's exact `layout_matchLine` / `liveLineWrapper` view IDs, with rounded outer ends, soft inner corners, and narrow gaps.
   - Match-day strip → Flux-style scrollable segmented pills for Yesterday / Today / Tomorrow and adjacent dates.
   - `BottomSheet` → `28dp` top rounded corners, `surfaceContainer` fill.
   - `Toolbar` / `AppBarLayout` → dynamic `surface` / `onSurface` treatment.
@@ -25,9 +25,11 @@ LSPosed module that overlays **FotMob** (`com.mobilefootie.wc2010`, analyzed on 
   - Safe color remapping for generic dark/light surfaces and FotMob brand greens without touching team crests, photos, or cards.
   - Guarded Jetpack Compose Material 3 `ColorScheme` hook (fails safely if R8 renames Compose classes).
 
-## 1.6.3 build fix
-- Fixes the Kotlin compile error in `Md3eViewStyler.kt`: clipping properties are now set only after checking that the target TabLayout is a `ViewGroup`.
-- Release metadata: versionCode 9 / versionName 1.6.3.
+## UI changes
+- Recheck attached fixture backgrounds after recycling and live refreshes.
+- Center the bottom navigation content in a 64dp minimum bar and anchor the expanding indicator to the icon container.
+- Clip scrolling dates to the rounded track and follow native tab selection.
+- Use rounded calendar, search and overflow icons in 40dp circles with 48dp touch targets. Give Live a wider pill.
 
 ## Build
 1. **GitHub Actions (easiest)**: Push this folder to a GitHub repo and download `FotMobMD3E-apks` from the **Actions** tab.

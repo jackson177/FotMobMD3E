@@ -35,8 +35,6 @@ object NavBarStyler {
 
     private const val TAG_KEY = 0x7F7E0001
     private const val TAG_PILL_HOST = "flux_md3e_nav_pill"
-    private const val TAG_MENU_PILL_INSTALLED = 0x7F7E0010
-    private const val TAG_MENU_CONFIGURED = 0x7F7E0011
     private const val TAG_MENU_LABELS_STYLED = 0x7F7E0012
     private val EMPHASIZED_DECEL = PathInterpolator(0.2f, 0f, 0f, 1f)
 
@@ -97,27 +95,7 @@ object NavBarStyler {
         val dm = ctx.resources.displayMetrics
         val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, dm) }
 
-        if (nav.getTag(TAG_KEY) == TAG_PILL_HOST) {
-            if (isBottomNav(nav) && nav is ViewGroup) {
-                val menuView = findMenuView(nav)
-                if (menuView != null) {
-                    if (nav.getTag(TAG_MENU_CONFIGURED) != true) {
-                        configureMenu(nav, modulePath)
-                        nav.setTag(TAG_MENU_CONFIGURED, true)
-                    }
-                    if (menuView.getTag(TAG_MENU_PILL_INSTALLED) != true) {
-                        attachCenterExpandPill(nav, p, dp(32f), dp(56f))
-                    }
-                    if (nav.getTag(TAG_MENU_LABELS_STYLED) != true) {
-                        nav.post {
-                            styleNavItems(nav, p)
-                            if (findMenuView(nav) != null) nav.setTag(TAG_MENU_LABELS_STYLED, true)
-                        }
-                    }
-                }
-            }
-            return
-        }
+        if (nav.getTag(TAG_KEY) == TAG_PILL_HOST) return
         nav.setTag(TAG_KEY, TAG_PILL_HOST)
 
         // 1. Dynamic surfaceContainerLow background with no elevation shadow / divider
@@ -136,7 +114,7 @@ object NavBarStyler {
 
         val iconTint = ColorStateList(
             states,
-            intArrayOf(p.onPrimary, p.onPrimary, p.onSurfaceVariant),
+            intArrayOf(p.onSecondaryContainer, p.onSecondaryContainer, p.onSurfaceVariant),
         )
         val textTint = ColorStateList(
             states,
@@ -154,19 +132,15 @@ object NavBarStyler {
         tryInvoke(nav, "setItemActiveIndicatorEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(false))
         tryInvoke(nav, "setLabelVisibilityMode", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(1 /* LABELED */))
         tryInvoke(nav, "setItemIconSize", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(24f).toInt()))
-        tryInvoke(nav, "setItemPaddingTop", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(4f).toInt()))
-        tryInvoke(nav, "setItemPaddingBottom", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(4f).toInt()))
+        tryInvoke(nav, "setItemPaddingTop", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(0))
+        tryInvoke(nav, "setItemPaddingBottom", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(0))
         // Do not let the selected tab translate or resize the other navigation items.
         tryInvoke(nav, "setItemHorizontalTranslationEnabled", arrayOf(Boolean::class.javaPrimitiveType!!), arrayOf(false))
 
-        // Do not install a second WindowInsets listener or force a custom height.
-        // FotMob's BottomNavigationView is declared wrap_content and Material's
-        // NavigationBarView already owns its system-window inset behavior. We only
-        // compact the item content with modest vertical padding above.
+        if (isBottomNav(nav)) nav.minimumHeight = dp(64f).toInt()
 
         // 3. Configure menu: hide Following tab (moved into More menu) + Flux Weather menu icon
         configureMenu(nav, modulePath)
-        nav.setTag(TAG_MENU_CONFIGURED, true)
 
         // 4. Attach SINGLE center-expand pill indicator (Google MD3 standard)
         if (isBottomNav(nav) && nav is ViewGroup) {
@@ -178,10 +152,6 @@ object NavBarStyler {
             tryInvoke(nav, "setItemActiveIndicatorHeight", arrayOf(Int::class.javaPrimitiveType!!), arrayOf(dp(32f).toInt()))
         }
 
-        nav.post {
-            styleNavItems(nav, p)
-            if (findMenuView(nav) != null) nav.setTag(TAG_MENU_LABELS_STYLED, true)
-        }
     }
 
     private fun configureMenu(nav: View, modulePath: String) {
@@ -213,154 +183,94 @@ object NavBarStyler {
     }
 
     private fun attachCenterExpandPill(nav: ViewGroup, p: FluxPalette, pillHeightPx: Float, targetWidthPx: Float) {
-        val menuView = findMenuView(nav) ?: return
-        if (menuView.getTag(TAG_MENU_PILL_INSTALLED) == true) return
-        menuView.setTag(TAG_MENU_PILL_INSTALLED, true)
+        val iconId = nav.hostId("navigation_bar_item_icon_view")
+        if (iconId == View.NO_ID) return
+        val boxId = nav.hostId("navigation_bar_item_icon_container")
+        val contentId = nav.hostId("navigation_bar_item_content_container")
+        val indicatorId = nav.hostId("navigation_bar_item_active_indicator_view")
+        val labelsId = nav.hostId("navigation_bar_item_labels_group")
+        val icons = mapOf(
+            nav.hostId("navigation_matches") to ActionIcon.MATCHES,
+            nav.hostId("navigation_news") to ActionIcon.NEWS,
+            nav.hostId("navigation_leagues") to ActionIcon.LEAGUES,
+        ).minus(View.NO_ID)
+        val density = nav.resources.displayMetrics.density
+        val pill = CenterExpandPillDrawable(p.secondaryContainer, pillHeightPx, targetWidthPx)
+        var previous: View? = null
+        var selectedId = View.NO_ID
 
-        val pillDrawable = CenterExpandPillDrawable(
-            baseColor = p.primary,
-            pillHeight = pillHeightPx,
-            targetWidth = targetWidthPx,
-        )
-
-        fun visibleChildren(): List<View> = (0 until menuView.childCount)
-            .map { menuView.getChildAt(it) }
-            .filter { it.visibility == View.VISIBLE }
-
-        fun selectedIndex(visible: List<View>): Int = visible.indexOfFirst { child ->
-            child.isSelected || child.isActivated || isItemChecked(child)
-        }.let { if (it < 0) 0 else it }
-
-        fun itemCenterX(item: View): Float = item.left + item.width / 2f
-
-        fun centerYFor(item: View): Float? {
-            val icon = findIconView(item) ?: return null
-            var y = icon.top + icon.height / 2f
-            var parent = icon.parent as? View
-            while (parent != null && parent !== menuView) {
-                y += parent.top
-                parent = parent.parent as? View
+        // Material's internal menu class may be renamed. Discover it by its item hierarchy.
+        nav.beforeDrawWhileAttached {
+            val menu = (0 until nav.childCount).asSequence()
+                .mapNotNull { nav.getChildAt(it) as? ViewGroup }
+                .firstOrNull { it.findViewById<View>(iconId) != null }
+                ?: return@beforeDrawWhileAttached
+            var active: View? = null
+            var activeId = View.NO_ID
+            for (i in 0 until menu.childCount) {
+                val item = menu.getChildAt(i) as? ViewGroup ?: continue
+                if (item.visibility != View.VISIBLE) continue
+                val icon = item.findViewById<ImageView>(iconId) ?: continue
+                val box = item.findViewById<View>(boxId) ?: continue
+                val selected = item.isSelected || item.drawableState.contains(android.R.attr.state_checked)
+                if (item.getTag(TAG_MENU_LABELS_STYLED) != icon) {
+                    item.setTag(TAG_MENU_LABELS_STYLED, icon)
+                    item.background = null
+                    box.foreground = null
+                    item.findViewById<View>(indicatorId)?.background = null
+                    box.layoutParams = box.layoutParams.apply {
+                        width = targetWidthPx.toInt()
+                        height = pillHeightPx.toInt()
+                    }
+                    icon.layoutParams = icon.layoutParams.apply {
+                        width = (24 * density).toInt()
+                        height = width
+                    }
+                    val labels = item.findViewById<ViewGroup>(labelsId)
+                    if (labels != null) {
+                        for (j in 0 until labels.childCount) {
+                            val label = labels.getChildAt(j) as? TextView ?: continue
+                            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            label.includeFontPadding = false
+                            label.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        }
+                    }
+                }
+                val content = item.findViewById<View>(contentId) ?: continue
+                val params = content.layoutParams as? android.widget.FrameLayout.LayoutParams
+                if (params != null && (params.gravity != android.view.Gravity.CENTER ||
+                        params.topMargin != 0 || params.bottomMargin != 0)) {
+                    params.gravity = android.view.Gravity.CENTER
+                    params.topMargin = 0
+                    params.bottomMargin = 0
+                    content.layoutParams = params
+                }
+                val labels = item.findViewById<View>(labelsId)
+                val gap = (3 * density).toInt()
+                if (labels != null && (labels.paddingBottom != 0 || labels.paddingTop != gap)) {
+                    labels.setPadding(labels.paddingLeft, gap, labels.paddingRight, 0)
+                }
+                val tint = if (selected) p.onSecondaryContainer else p.onSurfaceVariant
+                val glyph = icons[item.id]
+                if (glyph != null && icon.drawable !is FluxGlyph) {
+                    icon.setImageDrawable(FluxGlyph(glyph, (24 * density).toInt(), tint))
+                }
+                if (icon.imageTintList?.defaultColor != tint) icon.imageTintList = ColorStateList.valueOf(tint)
+                if (selected) {
+                    active = box
+                    activeId = item.id
+                }
             }
-            return y.takeIf { it > 0f }
-        }
-
-        var lastSelected = -1
-        var lastCount = -1
-        menuView.background = pillDrawable
-        menuView.clipChildren = false
-        menuView.clipToPadding = false
-        menuView.layoutTransition = null
-
-        fun syncSelection() {
-            if (!menuView.isLaidOut || menuView.width <= 0 || menuView.height <= 0) return
-            val visible = visibleChildren()
-            if (visible.isEmpty()) return
-            val index = selectedIndex(visible)
-            val item = visible[index]
-            val centerX = itemCenterX(item)
-            val centerY = centerYFor(item) ?: (menuView.height * 0.38f)
-            val maxWidth = minOf(targetWidthPx, item.width * 0.82f)
-            pillDrawable.updateGeometry(centerX, centerY, maxWidth)
-
-            if (visible.size != lastCount) {
-                lastCount = visible.size
-                lastSelected = index
-                pillDrawable.snapToGeometry()
-                styleNavItems(nav, p)
-            } else if (index != lastSelected) {
-                lastSelected = index
-                // Cancel framework item-property animators once, at the moment of
-                // selection, rather than resetting transforms on every frame.
-                visible.forEach { cancelItemMotion(it) }
-                pillDrawable.expandToGeometry()
-                styleNavItems(nav, p)
-            }
-        }
-
-        menuView.viewTreeObserver.addOnPreDrawListener {
-            syncSelection()
-            true
-        }
-        menuView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncSelection() }
-    }
-
-    private fun cancelItemMotion(root: View) {
-        root.animate().cancel()
-        root.clearAnimation()
-        root.translationX = 0f
-        root.translationY = 0f
-        root.scaleX = 1f
-        root.scaleY = 1f
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) cancelItemMotion(root.getChildAt(i))
-        }
-    }
-
-    private fun styleNavItems(nav: View, p: FluxPalette) {
-        val menuView = findMenuView(nav) ?: return
-        val visible = mutableListOf<View>()
-        for (i in 0 until menuView.childCount) {
-            val c = menuView.getChildAt(i)
-            if (c != null && c.visibility == View.VISIBLE) visible.add(c)
-        }
-        var selected = 0
-        for (i in visible.indices) {
-            val c = visible[i]
-            if (c.isSelected || c.isActivated || isItemChecked(c)) {
-                selected = i
-                break
+            if (active == null) return@beforeDrawWhileAttached
+            if (active !== previous || active.background !== pill) {
+                if (previous?.background === pill) previous?.background = null
+                active.background = pill
+                if (selectedId != View.NO_ID && selectedId != activeId) pill.expandToGeometry()
+                else pill.snapToGeometry()
+                selectedId = activeId
+                previous = active
             }
         }
-        for (i in visible.indices) {
-            applyLabelStyle(visible[i], i == selected, p)
-        }
-    }
-
-    private fun applyLabelStyle(root: View, isActive: Boolean, p: FluxPalette) {
-        if (root is TextView) {
-            root.setTextColor(if (isActive) p.onSurface else p.onSurfaceVariant)
-            root.typeface = Typeface.create(
-                "sans-serif",
-                if (isActive) Typeface.BOLD else Typeface.NORMAL,
-            )
-            root.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            return
-        }
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                applyLabelStyle(root.getChildAt(i), isActive, p)
-            }
-        }
-    }
-
-    private fun findMenuView(root: View): ViewGroup? {
-        if (root !is ViewGroup) return null
-        for (i in 0 until root.childCount) {
-            val child = root.getChildAt(i)
-            if (child is ViewGroup && child.javaClass.simpleName.contains("MenuView")) return child
-            findMenuView(child)?.let { return it }
-        }
-        return null
-    }
-
-    private fun isItemChecked(view: View): Boolean {
-        return try {
-            val data = XposedHelpers.callMethod(view, "getItemData") ?: return false
-            (XposedHelpers.callMethod(data, "isChecked") as? Boolean) == true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun findIconView(root: View): ImageView? {
-        if (root is ImageView) return root
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                val found = findIconView(root.getChildAt(i))
-                if (found != null) return found
-            }
-        }
-        return null
     }
 
     private fun tryInvoke(target: Any, name: String, paramTypes: Array<Class<*>>, args: Array<Any?>) {
@@ -382,18 +292,8 @@ object NavBarStyler {
             style = Paint.Style.FILL
         }
         private val rect = RectF()
-        private var centerX = 0f
-        private var centerY = 0f
-        private var currentWidth = targetWidth
         private var fraction = 1f
         private var animator: ValueAnimator? = null
-
-        fun updateGeometry(x: Float, y: Float, width: Float) {
-            centerX = x
-            centerY = y
-            currentWidth = width.coerceIn(0f, targetWidth)
-            invalidateSelf()
-        }
 
         fun snapToGeometry() {
             animator?.cancel()
@@ -417,8 +317,9 @@ object NavBarStyler {
 
         override fun draw(canvas: Canvas) {
             val b = bounds
-            if (b.isEmpty || currentWidth <= 0f || centerY <= 0f) return
-            val width = currentWidth * fraction
+            val centerX = b.exactCenterX()
+            val centerY = b.exactCenterY()
+            val width = minOf(targetWidth, b.width().toFloat()) * fraction
             val radius = pillHeight / 2f
             rect.set(centerX - width / 2f, centerY - radius, centerX + width / 2f, centerY + radius)
             paint.color = baseColor
