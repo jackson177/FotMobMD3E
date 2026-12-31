@@ -59,7 +59,7 @@ internal class ExpressiveRefresh private constructor(
 
     // Two full turns per five morphs keeps the loop continuous.
     private val rotation = ValueAnimator.ofFloat(0f, shapes.size.toFloat()).apply {
-        duration = 480L * shapes.size
+        duration = 800L * shapes.size
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener {
@@ -91,6 +91,18 @@ internal class ExpressiveRefresh private constructor(
         host.beforeDrawWhileAttached {
             val visible = circle.visibility == View.VISIBLE
             val running = visible && (circle.drawable as? Animatable)?.isRunning == true
+            // Enlarge the native 40dp disc around its center without changing
+            // AndroidX's drag threshold, offsets, or scale-in/scale-out frames.
+            val diameter = min(circle.width, circle.height)
+            val inset = if (visible && diameter > 0) {
+                val target = (48f * circle.resources.displayMetrics.density + .5f).toInt()
+                ((target - diameter) / 2).coerceAtLeast(0)
+            } else 0
+            if (inset > 0 && circle.scaleX == 1f && circle.scaleY == 1f) {
+                val enlarged = 1f + 2f * inset / diameter
+                circle.scaleX = enlarged
+                circle.scaleY = enlarged
+            }
             if (!ValueAnimator.areAnimatorsEnabled()) {
                 if (spinning || finishing != null) reset()
                 return@beforeDrawWhileAttached
@@ -104,7 +116,8 @@ internal class ExpressiveRefresh private constructor(
             if (running && rotation.isStarted && circle.scaleX >= .99f && circle.width > 0) {
                 fullSize = true
                 // Save the last visible position before AndroidX moves the circle offscreen.
-                tail.setBounds(circle.left, circle.top, circle.right, circle.bottom)
+                tail.setBounds(circle.left - inset, circle.top - inset,
+                    circle.right + inset, circle.bottom + inset)
             }
             if (spinning && fullSize && finishing == null && (!running || circle.scaleX < .99f)) {
                 rotation.cancel()
@@ -141,12 +154,12 @@ internal class ExpressiveRefresh private constructor(
         exitPhase = start
         host.overlay.add(tail)
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 420L
+            duration = 640L
             interpolator = LinearInterpolator()
             addUpdateListener {
                 val t = it.animatedFraction
-                val turn = (t / .8f).coerceAtMost(1f)
-                exitPhase = start + (target - start) * turn * (2f - turn)
+                val turn = (t / .88f).coerceAtMost(1f)
+                exitPhase = start + (target - start) * turn * (1.25f - .25f * turn)
                 val shrink = ((t - .58f) / .42f).coerceIn(0f, 1f)
                 exitScale = 1f - shrink * shrink * (3f - 2f * shrink)
                 tail.invalidateSelf()

@@ -11,8 +11,8 @@ android {
         applicationId = "com.flux.fotmob.md3e"
         minSdk = 31
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.6.5"
+        versionCode = 12
+        versionName = "1.6.6"
     }
 
     signingConfigs {
