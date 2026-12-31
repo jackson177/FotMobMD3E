@@ -8,10 +8,8 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
+import android.os.SystemClock
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.ViewGroup
 import android.widget.ImageView
 import kotlin.math.PI
@@ -31,7 +29,6 @@ internal class ExpressiveRefresh private constructor(
                 val image = host.getChildAt(index) as? ImageView ?: continue
                 if (image.drawable !is Animatable || image.foreground != null) continue
                 val indicator = ExpressiveRefresh(image, palette)
-                image.foreground = indicator
                 indicator.watch(host)
                 return
             }
@@ -53,148 +50,99 @@ internal class ExpressiveRefresh private constructor(
     private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.primary }
     private val outline = Path()
     private var phase = 0f
-    private var spinning = false
-    private var fullSize = false
-    private var finishing: ValueAnimator? = null
+    private var angle = 0f
+    private var scale = 1f
 
-    // Two full turns per five morphs keeps the loop continuous.
-    private val rotation = ValueAnimator.ofFloat(0f, shapes.size.toFloat()).apply {
-        duration = 800L * shapes.size
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            if (!circle.isAttachedToWindow || circle.windowVisibility != View.VISIBLE ||
-                (circle.parent as? View)?.isShown != true) {
-                spinning = false
-                fullSize = false
-                it.cancel()
-            } else {
-                phase = it.animatedValue as Float
-                this@ExpressiveRefresh.invalidateSelf()
-            }
-        }
-    }
-
+    // AndroidX still drives the pull, settling and refresh callback. A single
+    // parent overlay owns the pixels from first drag to final dismissal.
     private fun watch(host: ViewGroup) {
-        fun reset() {
-            rotation.cancel()
-            finishing?.cancel()
-            spinning = false
-            fullSize = false
-            phase = 0f
+        var attached = false
+        var originalAlpha = 1f
+        var started = -1L
+        var ending = -1L
+        var finalPhase = 0f
+        val density = circle.resources.displayMetrics.density
+
+        fun clear() {
+            if (attached) {
+                host.overlay.remove(this@ExpressiveRefresh)
+                circle.alpha = originalAlpha
+                attached = false
+            }
+            started = -1L
+            ending = -1L
         }
         circle.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
-            override fun onViewDetachedFromWindow(v: View) = reset()
+            override fun onViewDetachedFromWindow(v: View) = clear()
         })
-        // Observe the parent because the child becomes GONE on completion.
         host.beforeDrawWhileAttached {
-            val visible = circle.visibility == View.VISIBLE
+            val visible = circle.visibility == View.VISIBLE && circle.width > 0
             val running = visible && (circle.drawable as? Animatable)?.isRunning == true
-            // Enlarge the native 40dp disc around its center without changing
-            // AndroidX's drag threshold, offsets, or scale-in/scale-out frames.
-            val diameter = min(circle.width, circle.height)
-            val inset = if (visible && diameter > 0) {
-                val target = (48f * circle.resources.displayMetrics.density + .5f).toInt()
-                ((target - diameter) / 2).coerceAtLeast(0)
-            } else 0
-            if (inset > 0 && circle.scaleX == 1f && circle.scaleY == 1f) {
-                val enlarged = 1f + 2f * inset / diameter
-                circle.scaleX = enlarged
-                circle.scaleY = enlarged
-            }
-            if (!ValueAnimator.areAnimatorsEnabled()) {
-                if (spinning || finishing != null) reset()
+            val animate = ValueAnimator.areAnimatorsEnabled()
+            val now = SystemClock.uptimeMillis()
+            if (visible) {
+                if (!attached) {
+                    originalAlpha = circle.alpha
+                    host.overlay.add(this@ExpressiveRefresh)
+                    attached = true
+                }
+                if (circle.alpha != 0f) circle.alpha = 0f
+                val r = (24f * density + .5f).toInt()
+                val cx = circle.left + circle.width / 2
+                val cy = circle.top + circle.height / 2
+                setBounds(cx - r, cy - r, cx + r, cy + r)
+                ending = -1L
+                if (running) {
+                    if (started < 0L) started = now
+                    phase = if (animate) ((now - started) % (800L * shapes.size)) / 800f else 0f
+                    angle = phase * 144f
+                    scale = 1f
+                } else {
+                    started = -1L
+                    val pull = (circle.bottom / (64f * density)).coerceIn(0f, 1f)
+                    phase = 0f
+                    angle = if (animate) (pull - 1f) * 144f else 0f
+                    scale = min(circle.scaleX, 1f) * (1f - (1f - pull) * (1f - pull))
+                }
+            } else if (started >= 0L && animate) {
+                // Hold the last bounds when AndroidX resets its child offscreen.
+                if (ending < 0L) {
+                    ending = now
+                    finalPhase = phase
+                }
+                val t = ((now - ending) / 600f).coerceAtMost(1f)
+                if (t == 1f) {
+                    clear()
+                    return@beforeDrawWhileAttached
+                }
+                val turn = (t / .9f).coerceAtMost(1f)
+                phase = finalPhase + (kotlin.math.ceil(finalPhase + .55f) - finalPhase) *
+                    turn * (1.2f - .2f * turn)
+                angle = phase * 144f
+                val shrink = ((t - .5f) * 2f).coerceAtLeast(0f)
+                scale = 1f - shrink * shrink * (3f - 2f * shrink)
+            } else {
+                clear()
                 return@beforeDrawWhileAttached
             }
-            if (running && !spinning) {
-                finishing?.cancel()
-                spinning = true
-                fullSize = false
-                rotation.start()
+            if (animate && started >= 0L) {
+                invalidateSelf()
+                host.postInvalidateOnAnimation()
             }
-            if (running && rotation.isStarted && circle.scaleX >= .99f && circle.width > 0) {
-                fullSize = true
-                // Save the last visible position before AndroidX moves the circle offscreen.
-                tail.setBounds(circle.left - inset, circle.top - inset,
-                    circle.right + inset, circle.bottom + inset)
-            }
-            if (spinning && fullSize && finishing == null && (!running || circle.scaleX < .99f)) {
-                rotation.cancel()
-                finish(host)
-            }
-            if (!running && spinning) {
-                rotation.cancel()
-                spinning = false
-                fullSize = false
-            }
-            if (visible && !running && circle.scaleX >= .99f && circle.top < 0) finishing?.cancel()
         }
-    }
-
-    // Draw the last morph on the parent so native scale-down cannot cut it short.
-    // The overlay is a drawable only and cannot intercept the next gesture.
-    private var exitScale = 1f
-    private var exitPhase = 0f
-    private val tail = object : Drawable() {
-        override fun draw(canvas: Canvas) {
-            render(canvas, bounds, exitPhase, exitPhase * 144f, 1f, exitScale)
-        }
-        override fun setAlpha(alpha: Int) = Unit
-        override fun setColorFilter(filter: ColorFilter?) = Unit
-        @Deprecated("Legacy Drawable API")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
-    }
-
-    private fun finish(host: ViewGroup) {
-        fullSize = false
-        val start = phase
-        val target = kotlin.math.ceil(start + .65f)
-        exitScale = 1f
-        exitPhase = start
-        host.overlay.add(tail)
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 640L
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                val t = it.animatedFraction
-                val turn = (t / .88f).coerceAtMost(1f)
-                exitPhase = start + (target - start) * turn * (1.25f - .25f * turn)
-                val shrink = ((t - .58f) / .42f).coerceIn(0f, 1f)
-                exitScale = 1f - shrink * shrink * (3f - 2f * shrink)
-                tail.invalidateSelf()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    host.overlay.remove(tail)
-                    finishing = null
-                }
-            })
-        }
-        finishing = animator
-        animator.start()
     }
 
     override fun draw(canvas: Canvas) {
-        val pull = ((circle.top + circle.height) / (64f * circle.resources.displayMetrics.density))
-            .coerceIn(0f, 1f)
-        val dragging = !spinning && ValueAnimator.areAnimatorsEnabled()
-        val progress = if (spinning) phase else 0f
-        val angle = if (dragging) (pull - 1f) * 144f else progress * 144f
-        val scale = if (dragging) 1f - (1f - pull) * (1f - pull) else 1f
-        render(canvas, bounds, progress, angle, scale, 1f)
-    }
-
-    private fun render(canvas: Canvas, bounds: android.graphics.Rect, progress: Float,
-                       angle: Float, scale: Float, outerScale: Float) {
-        val radius = min(bounds.width(), bounds.height()) * .5f * outerScale
+        val progress = phase
+        val radius = min(bounds.width(), bounds.height()) * .5f * scale
         if (radius <= 0f) return
         val index = progress.toInt() % shapes.size
         val from = shapes[index]
         val to = shapes[(index + 1) % shapes.size]
         val t = progress % 1f
         val mix = t * t * (3 - 2 * t)
-        val size = radius * .78f * scale
+        val size = radius * .78f
         val save = canvas.save()
         canvas.translate(bounds.exactCenterX(), bounds.exactCenterY())
         canvas.drawCircle(0f, 0f, radius, container)

@@ -108,9 +108,8 @@ internal object MatchPage {
                 }
             }
             "layout_venueContainer", "layout_capacityWithAttendance", "layout_capacityNoAttendance",
-            "linearLayout_half_time", "tableHeader", "layout_topPlayerContainer" ->
+            "tableHeader", "layout_topPlayerContainer" ->
                 surface(p.surfaceContainer, 18f, edge = 1f)
-            "layout_resultAndTime", "timeWrapper" -> surface(p.surfaceContainerHigh, 12f)
             "button_1", "button_2", "button_3" -> {
                 if (view.javaClass.name.endsWith(".OddsButton")) {
                     view.backgroundTintList = ColorStateList.valueOf(p.surfaceContainerHigh)

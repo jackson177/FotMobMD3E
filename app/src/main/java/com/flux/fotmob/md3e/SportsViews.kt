@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
@@ -69,14 +70,54 @@ internal object SportsViews {
                 v.minimumHeight = v.px(48)
                 v.setTextColor(p.onSecondaryContainer)
             }
-            "homepercentage", "awaypercentage" -> {
-                v.tile(if (id == "homepercentage") p.primary else p.tertiary, 12)
-                round(v, 12)
+            "bars" -> if (v.child("homepercentage") != null) possession(v, p)
+            "timeWrapper" -> if (v is android.widget.LinearLayout && v.label("time") != null) {
+                v.gravity = Gravity.CENTER
+                v.minimumHeight = v.px(32)
+                v.tile(p.surfaceContainerHigh, 18)
+                v.setPaddingRelative(v.px(3), v.px(3), v.px(3), v.px(3))
+                for (key in listOf("time", "timeExtra")) v.label(key)?.apply {
+                    textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                    gravity = Gravity.CENTER
+                    minWidth = px(26)
+                    (layoutParams as? android.widget.LinearLayout.LayoutParams)?.let {
+                        it.gravity = Gravity.CENTER
+                        layoutParams = it
+                    }
+                }
             }
-            "bars" -> if (v.child("homepercentage") != null) {
-                v.minimumHeight = v.px(10)
-                round(v, 12)
+            "linearLayout_half_time" -> if (v is android.widget.LinearLayout) {
+                v.tile(p.secondaryContainer, 24)
+                v.gravity = Gravity.CENTER
+                v.minimumHeight = v.px(34)
+                val period = v.label("textView_time")
+                val result = v.label("textView_result")
+                v.isBaselineAligned = false
+                period?.background = null
+                result?.gravity = Gravity.CENTER
+                period?.gravity = Gravity.CENTER
+                v.beforeDrawWhileAttached {
+                    if (period != null && period.background != null) period.background = null
+                    period?.ink(p.onSecondaryContainer)
+                    result?.ink(p.onSecondaryContainer)
+                }
             }
+            "layout_resultAndTime" -> if (v is android.widget.LinearLayout &&
+                (v.parent as? View)?.child("imageView_teamLogoHome") != null) {
+                v.tile(p.surfaceContainerHigh, 20)
+                v.minimumHeight = v.px(30)
+                v.gravity = Gravity.CENTER
+                v.label("textView_dateAndTime")?.apply {
+                    (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+                        it.topMargin = 0
+                        layoutParams = it
+                    }
+                    gravity = Gravity.CENTER
+                    setPaddingRelative(px(8), px(4), px(8), px(4))
+                    beforeDrawWhileAttached { ink(p.onSurface) }
+                }
+            }
+            "teamFormHome", "teamFormAway" -> form(v)
             // Android replaces the form wrapper ID at each <include>.
             "form_wrapper", "form1", "form2", "form3", "form4", "form5" ->
                 (v.child("indicator") ?: v.child("textView_result"))?.let { round(it, 12) }
@@ -140,6 +181,53 @@ internal object SportsViews {
             "container_matches", "container_goalsOrCleanSheets", "container_assistsOrPenaltiesSaved",
             "container_rating", "relTransferAmount" -> v.tile(p.surfaceContainerHigh, 16, 2)
             "myscroll" -> reader(v, p)
+        }
+    }
+
+    private fun TextView.ink(color: Int) {
+        if (currentTextColor != color) setTextColor(color)
+    }
+
+    private fun possession(bars: View, p: FluxPalette) {
+        val panel = bars.parent as? View ?: return
+        val left = panel.label("stat_value") ?: return
+        val right = panel.label("stat_value_2") ?: return
+        val home = bars.child("homepercentage") ?: return
+        val away = bars.child("awaypercentage") ?: return
+        bars.minimumHeight = maxOf(bars.px(34), left.lineHeight + bars.px(12), right.lineHeight + bars.px(12))
+        round(bars, 18)
+        val homeFill = home.shape(p.primary, 16)
+        val awayFill = away.shape(p.tertiary, 16)
+        bars.beforeDrawWhileAttached {
+            if (home.background !== homeFill) home.background = homeFill
+            if (away.background !== awayFill) away.background = awayFill
+            left.ink(p.onPrimary)
+            right.ink(p.onTertiary)
+        }
+    }
+
+    // Recycled form cells change their result drawable after binding.
+    private fun form(wrapper: View) {
+        val label = wrapper.label("textView_result") ?: return
+        val marker = wrapper.child("view_lastMatchIndicator")
+        label.gravity = Gravity.CENTER
+        label.minWidth = label.px(42)
+        label.minHeight = label.px(24)
+        round(label, 12)
+        var previous: Int? = null
+        var ink = Color.WHITE
+        label.beforeDrawWhileAttached {
+            val fill = when (val bg = label.background) {
+                is GradientDrawable -> bg.color?.defaultColor
+                is ColorDrawable -> bg.color
+                else -> null
+            } ?: return@beforeDrawWhileAttached
+            if (previous != fill) {
+                previous = fill
+                ink = if (Color.luminance(fill) > .179f) Color.BLACK else Color.WHITE
+                marker?.backgroundTintList = android.content.res.ColorStateList.valueOf(fill)
+            }
+            label.ink(ink)
         }
     }
 
